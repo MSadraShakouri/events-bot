@@ -1,11 +1,29 @@
 import type { Env } from "./env";
-import { claimUpdate, ensureUser } from "./db/users";
+import { claimUpdate, ensureUser, findUserId } from "./db/users";
+import { getProfile, updateProfileField } from "./db/profile";
+import { getFlow, saveFlow, clearFlow } from "./db/flow";
+import { createLinkCode, consumeLinkCode, unlinkAccount, deleteUserData } from "./db/link";
 import { TelegramClient, type TelegramUpdate } from "./platforms/telegram/client";
-import { handleCallback, handleMessage } from "./core/handlers";
+import { handleCallback, handleMessage, profileViewText, FLOW_PROFILE } from "./core/handlers";
+import { FIELD_BY_KEY, displayValue } from "./core/profileFields";
+import { fa, cb, parseCallback } from "./platforms/telegram/texts";
 import type { IncomingCallback, IncomingMessage } from "./core/types";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+async function sendInfo(env: Env, telegram: TelegramClient, chatId: string, userId: string): Promise<void> {
+  const profile = await getProfile(env.DB, userId);
+  await telegram.sendMessage({ chatId, text: profileViewText(profile), keyboard: undefined });
+  const { profileMenuKeyboard } = await import("./core/handlers");
+  await telegram.sendMessage({ chatId, text: fa.mainMenu, keyboard: profileMenuKeyboard() });
+}
+
+/** Handle `/link CODE` after ensureUser has created a (possibly placeholder) record. */
+async function tryLink(env: Env, user: IncomingMessage, code: string): Promise<boolean> {
+  const res = await consumeLinkCode(env.DB, code, user.platform, user.platformUserId, user.username, user.firstName, user.lastName);
+  return res !== null;
+}
 
 async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<void> {
   const telegram = new TelegramClient(env.TELEGRAM_BOT_TOKEN);
@@ -21,7 +39,74 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
       firstName: msg.from.first_name,
       lastName: msg.from.last_name,
     };
-    await ensureUser(env.DB, incoming);
+    // /link CODE and /start CODE link before ensureUser's placeholder can
+    // swallow the intent: consume first if the account is new, then fall back.
+    const text = incoming.text.trim();
+    const linkMatch = text.match(/^\/(?:link|start)\s+([A-Za-z0-9]{6,10})$/i);
+    if (linkMatch) {
+      const existing = await findUserId(env.DB, "telegram", incoming.platformUserId);
+      if (!existing) {
+        const ok = await tryLink(env, incoming, linkMatch[1]!);
+        await telegram.sendMessage({ chatId: incoming.chatId, text: ok ? fa.linked : fa.linkInvalid });
+        return;
+      }
+      // Already linked to a person — linking a second time would replace
+      // their other account; be explicit instead.
+      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.linkInvalid });
+      return;
+    }
+
+    const user = await ensureUser(env.DB, incoming);
+    const userId = user.id;
+
+    // profile_edit wizard: free-text answer to the pending field prompt.
+    const flow = await getFlow(env.DB, userId, "telegram");
+    if (flow?.flow === FLOW_PROFILE && flow.step === "await_text" && typeof flow.context.field === "string") {
+      const field = FIELD_BY_KEY.get(flow.context.field);
+      const value = incoming.text.trim().replace(/\s+/g, " ");
+      if (text === "/cancel" || text === "cancel") {
+        await clearFlow(env.DB, userId, "telegram");
+        for (const out of handleMessage({ ...incoming, text: "/profile" })) await telegram.sendMessage(out);
+        return;
+      }
+      if (field && !text.startsWith("/")) {
+        const err = field.validate?.(value) ?? null;
+        if (err) {
+          await telegram.sendMessage({ chatId: incoming.chatId, text: err });
+          return; // stay in the wizard so the user can retry
+        }
+        const stored = field.normalize ? field.normalize(value) : value;
+        await updateProfileField(env.DB, userId, field.key, stored);
+        await clearFlow(env.DB, userId, "telegram");
+        await telegram.sendMessage({
+          chatId: incoming.chatId,
+          text: fa.saved(field.labelFa, displayValue(field, stored)),
+        });
+        return;
+      }
+    }
+
+    if (text === "/linkme") {
+      const code = await createLinkCode(env.DB, userId);
+      const { profileMenuKeyboard } = await import("./core/handlers");
+      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.linkCode(code), keyboard: profileMenuKeyboard() });
+      return;
+    }
+    if (text === "/unlink") {
+      await unlinkAccount(env.DB, userId, "telegram");
+      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.unlinked });
+      return;
+    }
+    if (text === "/delete") {
+      await deleteUserData(env.DB, userId);
+      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.deleted });
+      return;
+    }
+    if (text === "/profile") {
+      await sendInfo(env, telegram, incoming.chatId, userId);
+      return;
+    }
+
     for (const out of handleMessage(incoming)) await telegram.sendMessage(out);
     return;
   }
@@ -39,7 +124,60 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
       firstName: cq.from.first_name,
       lastName: cq.from.last_name,
     };
-    await ensureUser(env.DB, incoming);
+    const user = await ensureUser(env.DB, incoming);
+    const userId = user.id;
+    const parsed = parseCallback(incoming.data);
+
+    // Wizard entry/exit + side effects that handlers.ts can't do (DB writes).
+    if (parsed.kind === "profileField") {
+      const field = FIELD_BY_KEY.get(parsed.key);
+      if (field?.kind === "text") {
+        await saveFlow(env.DB, userId, "telegram", { flow: FLOW_PROFILE, step: "await_text", context: { field: field.key } });
+        await telegram.sendMessage({
+          chatId: incoming.chatId,
+          text: `${field.labelFa} را وارد کنید (یا /cancel برای انصراف):`,
+          keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]],
+        });
+        return;
+      }
+    }
+    if (parsed.kind === "profileChoice") {
+      const field = FIELD_BY_KEY.get(parsed.key);
+      if (field?.options?.some((o) => o.value === parsed.value)) {
+        await updateProfileField(env.DB, userId, parsed.key, parsed.value);
+        await telegram.sendMessage({
+          chatId: incoming.chatId,
+          text: fa.saved(field.labelFa, displayValue(field, parsed.value)),
+        });
+        const { profileMenuKeyboard } = await import("./core/handlers");
+        await telegram.sendMessage({ chatId: incoming.chatId, text: fa.mainMenu, keyboard: profileMenuKeyboard() });
+        return;
+      }
+    }
+    if (parsed.kind === "cancelFlow") {
+      await clearFlow(env.DB, userId, "telegram");
+    }
+    if (parsed.kind === "linkAccount") {
+      const code = await createLinkCode(env.DB, userId);
+      const { profileMenuKeyboard } = await import("./core/handlers");
+      await telegram.sendMessage({ chatId: incoming.chatId, text: `${fa.linkCodeHint}\n\n${fa.linkCode(code)}`, keyboard: profileMenuKeyboard() });
+      return;
+    }
+    if (parsed.kind === "confirmUnlink") {
+      await unlinkAccount(env.DB, userId, "telegram");
+      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.unlinked });
+      return;
+    }
+    if (parsed.kind === "confirmDelete") {
+      await deleteUserData(env.DB, userId);
+      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.deleted });
+      return;
+    }
+    if (parsed.kind === "info") {
+      await sendInfo(env, telegram, incoming.chatId, userId);
+      return;
+    }
+
     for (const out of handleCallback(incoming)) await telegram.sendMessage(out);
   }
 }
@@ -49,7 +187,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
-      return json({ ok: true, bot: env.BOT_USERNAME ?? "KhuEventsBot", phase: 0 });
+      return json({ ok: true, bot: env.BOT_USERNAME ?? "KhuEventsBot", phase: 1 });
     }
 
     if (request.method === "POST" && url.pathname === "/webhook/telegram") {

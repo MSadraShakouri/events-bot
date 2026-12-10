@@ -79,6 +79,24 @@ npm run typecheck && npm test
 
 MIT — see [LICENSE](./LICENSE).
 
+## Phase 1 (live 2026-12-10 via MCP deploy, CI pending on push)
+
+- 14-field profile (§3): Persian step wizard — view via 📋/👤, edit one
+  field at a time (choice buttons for gender/level/dorm, validated
+  free-text for name, field, entry year, phone 09…, student no., national
+  id, father name, birthdate, medical info, 16-digit bank card with
+  normalization + masked display `•••• xxxx`). State persists in
+  `flow_sessions` so `/start` never loses an edit.
+- Account linking/recovery: `/linkme` (or اتصال حساب دیگر) issues a
+  one-time 6-char code (10-min TTL, SHA-256 hash only in `link_codes`);
+  `/link CODE` or `/start CODE` from a new account binds it to the same
+  person, replacing their old account on that platform and removing the
+  empty placeholder. Single-use enforced.
+- `/unlink` disconnects the Telegram account (user + profile retained);
+  `/delete` wipes user/profile/accounts/codes/flows.
+- Tests: 17 total (4 Phase 0 + 13 Phase 1) — field validation, flow
+  round-trip, link consume/single-use/wrong-code, unlink/delete.
+
 ## Live status (2026-12-10, via Cloudflare MCP)
 
 - D1 `events-bot-db` created + migrated via MCP (`e6887855-4b29-4498-8cf7-39fb0e328d2e`).

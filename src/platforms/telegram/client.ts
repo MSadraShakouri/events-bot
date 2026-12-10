@@ -42,6 +42,15 @@ export class TelegramClient {
     });
   }
 
+  async editMessageText(chatId: string, messageId: string, text: string, keyboard?: OutgoingMessage["keyboard"]): Promise<void> {
+    await this.call("editMessageText", {
+      chat_id: chatId,
+      message_id: messageId,
+      text,
+      ...(keyboard ? { reply_markup: { inline_keyboard: keyboard.map((row) => row.map((b) => ({ text: b.label, callback_data: b.callbackData }))) } } : {}),
+    });
+  }
+
   async answerCallbackQuery(id: string, text?: string): Promise<void> {
     await this.call("answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) });
   }

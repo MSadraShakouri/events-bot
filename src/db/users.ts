@@ -69,3 +69,12 @@ export async function claimUpdate(db: D1Database, platform: string, updateId: nu
     return false; // UNIQUE/PK conflict → duplicate delivery
   }
 }
+
+/** Internal user id for a linked platform account, or null. */
+export async function findUserId(db: D1Database, platform: string, platformUserId: string): Promise<string | null> {
+  const row = await db
+    .prepare(`SELECT user_id FROM platform_accounts WHERE platform = ? AND platform_user_id = ?`)
+    .bind(platform, platformUserId)
+    .first<{ user_id: string }>();
+  return row?.user_id ?? null;
+}
