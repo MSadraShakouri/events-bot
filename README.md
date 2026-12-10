@@ -78,3 +78,22 @@ npm run typecheck && npm test
 ## License
 
 MIT — see [LICENSE](./LICENSE).
+
+## Live status (2026-12-10, via Cloudflare MCP)
+
+- D1 `events-bot-db` created + migrated via MCP (`e6887855-4b29-4498-8cf7-39fb0e328d2e`).
+- Worker `events-bot` deployed via MCP at
+  **https://events-bot.sadra-shakouri.workers.dev** — `/health` verified.
+- Worker secrets set via MCP: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`.
+- Telegram webhook set (via local HTTP proxy `127.0.0.1:8080`, since
+  `api.telegram.org` hangs direct from Termux in Iran):
+  `getWebhookInfo` shows the workers.dev URL, `allowed_updates: message, callback_query`.
+- GitHub secrets set: `TELEGRAM_BOT_TOKEN` (from clipboard via
+  `termux-clipboard-get`, file deleted + clipboard cleared after use),
+  `TELEGRAM_WEBHOOK_SECRET` (generated), `CLOUDFLARE_ACCOUNT_ID`.
+- **Still needed for CI deploys:** `CLOUDFLARE_API_TOKEN` — the MCP OAuth
+  session cannot create API tokens (403 on `/user/tokens`), so create one
+  in the Cloudflare dashboard (Workers template) and add it as a repo
+  secret. Until then the workflow runs tests only and warns.
+- Next: send `/start` to @KhuEventsBot and verify a row appears in D1
+  (`users` / `platform_accounts` / `processed_updates`).

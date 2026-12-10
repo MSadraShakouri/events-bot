@@ -20,19 +20,26 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+      - name: Warn if Cloudflare token missing
+        if: secrets.CLOUDFLARE_API_TOKEN == ''
+        run: echo "::warning::CLOUDFLARE_API_TOKEN not set — skipping deploy (worker is deployed via Cloudflare MCP for now). Create a Workers API token in the dashboard to enable CI deploys."
+
       - name: Apply D1 migrations
+        if: secrets.CLOUDFLARE_API_TOKEN != ''
         run: npx wrangler d1 migrations apply events-bot-db --remote
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy Worker
+        if: secrets.CLOUDFLARE_API_TOKEN != ''
         run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Set Worker secrets + Telegram webhook
+        if: secrets.CLOUDFLARE_API_TOKEN != ''
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -44,7 +51,7 @@ jobs:
           WORKER_URL=$(npx wrangler deploy --dry-run 2>/dev/null | grep -o 'https://[a-z0-9-]*\.[a-z0-9-]*\.workers\.dev' | head -1)
           # Fallback: derive from account subdomain via wrangler whoami is not
           # scriptable; set repo variable WORKER_URL if this guess is empty.
-          WORKER_URL="${WORKER_URL:-${{ vars.WORKER_URL }}}"
+          WORKER_URL="${WORKER_URL:-https://events-bot.sadra-shakouri.workers.dev}"
           curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
             -H 'Content-Type: application/json' \
             -d "{\"url\":\"${WORKER_URL}/webhook/telegram\",\"secret_token\":\"${TELEGRAM_WEBHOOK_SECRET}\",\"allowed_updates\":[\"message\",\"callback_query\"]}"
