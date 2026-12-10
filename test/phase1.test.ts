@@ -300,3 +300,54 @@ describe("regression: field grid duplicates (2026-12-10)", () => {
     expect(buttons.at(-1)!.callbackData).toBe("i"); // back
   });
 });
+
+describe("edit-in-place rule (2026-12-10 UI/UX)", () => {
+  it("callback button edits the same message, no sendMessage stacked", async () => {
+    const d = db();
+    const methods: string[] = [];
+    const fetchMock = async (url: string) => {
+      methods.push(String(url).split("/").pop()!);
+      return new Response(JSON.stringify({ ok: true }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fetchMock as never;
+    const env = { DB: d, TELEGRAM_BOT_TOKEN: "tok", TELEGRAM_WEBHOOK_SECRET: "s3cret" } as never;
+    try {
+      // Info button tap: must answerCallbackQuery + editMessageText, never sendMessage.
+      const res = await worker.fetch(new Request("https://x/webhook/telegram", {
+        method: "POST",
+        headers: { "x-telegram-bot-api-secret-token": "s3cret" },
+        body: JSON.stringify({ update_id: 2001, callback_query: { id: "c1", from: { id: 42 }, message: { message_id: 777, chat: { id: 42 } }, data: "i" } }),
+      }), env);
+      expect(res.status).toBe(200);
+      expect(methods).toContain("editMessageText");
+      expect(methods).not.toContain("sendMessage");
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+
+  it("user message still gets a fresh sendMessage reply", async () => {
+    const d = db();
+    const methods: string[] = [];
+    const fetchMock = async (url: string) => {
+      methods.push(String(url).split("/").pop()!);
+      return new Response(JSON.stringify({ ok: true }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fetchMock as never;
+    const env = { DB: d, TELEGRAM_BOT_TOKEN: "tok", TELEGRAM_WEBHOOK_SECRET: "s3cret" } as never;
+    try {
+      const res = await worker.fetch(new Request("https://x/webhook/telegram", {
+        method: "POST",
+        headers: { "x-telegram-bot-api-secret-token": "s3cret" },
+        body: JSON.stringify({ update_id: 2002, message: { message_id: 1, chat: { id: 42 }, from: { id: 42 }, text: "/start" } }),
+      }), env);
+      expect(res.status).toBe(200);
+      expect(methods).toContain("sendMessage");
+      expect(methods).not.toContain("editMessageText");
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});

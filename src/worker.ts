@@ -7,15 +7,41 @@ import { TelegramClient, type TelegramUpdate } from "./platforms/telegram/client
 import { handleCallback, handleMessage, profileViewText, profileMenuKeyboard, FLOW_PROFILE } from "./core/handlers";
 import { FIELD_BY_KEY, displayValue } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
-import type { IncomingCallback, IncomingMessage } from "./core/types";
+import type { IncomingCallback, IncomingMessage, OutgoingMessage } from "./core/types";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-async function sendInfo(env: Env, telegram: TelegramClient, chatId: string, userId: string): Promise<void> {
+/**
+ * UI/UX RULE (2026-12-10): a button tap EDITS the bot message it came from
+ * (new text + new keyboard, same message_id) instead of stacking new
+ * messages. A NEW message is sent only in reply to a user-sent message.
+ * Fallbacks: if Telegram refuses the edit (old message, "not modified" is
+ * swallowed), send a fresh message so the user is never left hanging.
+ */
+async function editOrSend(
+  telegram: TelegramClient,
+  chatId: string,
+  messageId: string | undefined,
+  out: Pick<OutgoingMessage, "text" | "keyboard">,
+): Promise<void> {
+  if (messageId !== undefined) {
+    try {
+      await telegram.editMessageText(chatId, messageId, out.text, out.keyboard);
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("message is not modified")) return; // already showing this
+      console.error("editMessageText failed, falling back to sendMessage", err);
+    }
+  }
+  await telegram.sendMessage({ chatId, text: out.text, keyboard: out.keyboard });
+}
+
+/** Single panel: profile text + its keyboard in ONE message (never two). */
+async function profilePanel(env: Env, chatId: string, userId: string): Promise<OutgoingMessage> {
   const profile = await getProfile(env.DB, userId);
-  await telegram.sendMessage({ chatId, text: profileViewText(profile), keyboard: undefined });
-  await telegram.sendMessage({ chatId, text: fa.mainMenu, keyboard: profileMenuKeyboard() });
+  return { chatId, text: profileViewText(profile), keyboard: profileMenuKeyboard() };
 }
 
 /** Handle `/link CODE` after ensureUser has created a (possibly placeholder) record. */
@@ -29,6 +55,7 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
 
   const msg = update.message;
   if (msg?.chat?.id !== undefined && msg.from) {
+    // User-sent message → NEW message reply is correct here (the rule).
     const incoming: IncomingMessage = {
       platform: "telegram",
       platformUserId: String(msg.from.id),
@@ -65,7 +92,8 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
       const value = incoming.text.trim().replace(/\s+/g, " ");
       if (text === "/cancel" || text === "cancel") {
         await clearFlow(env.DB, userId, "telegram");
-        for (const out of handleMessage({ ...incoming, text: "/profile" })) await telegram.sendMessage(out);
+        const { profileMenuKeyboard: kb } = await import("./core/handlers");
+        await telegram.sendMessage({ chatId: incoming.chatId, text: fa.cancelled, keyboard: kb() });
         return;
       }
       if (field && !text.startsWith("/")) {
@@ -80,6 +108,7 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
         await telegram.sendMessage({
           chatId: incoming.chatId,
           text: fa.saved(field.labelFa, displayValue(field, stored)),
+          keyboard: profileMenuKeyboard(),
         });
         return;
       }
@@ -92,7 +121,7 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
     }
     if (text === "/unlink") {
       await unlinkAccount(env.DB, userId, "telegram");
-      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.unlinked });
+      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.unlinked, keyboard: profileMenuKeyboard() });
       return;
     }
     if (text === "/delete") {
@@ -101,7 +130,7 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
       return;
     }
     if (text === "/profile") {
-      await sendInfo(env, telegram, incoming.chatId, userId);
+      await telegram.sendMessage(await profilePanel(env, incoming.chatId, userId));
       return;
     }
 
@@ -111,11 +140,16 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
 
   const cq = update.callback_query;
   if (cq?.message?.chat?.id !== undefined && cq.from) {
+    // Button tap → EDIT the tapped message in place (the rule). No new
+    // messages from this path except edit-failure fallbacks.
     await telegram.answerCallbackQuery(cq.id);
+    const chatId = String(cq.message.chat.id);
+    const messageId = cq.message.message_id !== undefined ? String(cq.message.message_id) : undefined;
     const incoming: IncomingCallback = {
       platform: "telegram",
       platformUserId: String(cq.from.id),
-      chatId: String(cq.message.chat.id),
+      chatId,
+      messageId,
       callbackQueryId: cq.id,
       data: cq.data ?? "",
       username: cq.from.username,
@@ -131,8 +165,7 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
       const field = FIELD_BY_KEY.get(parsed.key);
       if (field?.kind === "text") {
         await saveFlow(env.DB, userId, "telegram", { flow: FLOW_PROFILE, step: "await_text", context: { field: field.key } });
-        await telegram.sendMessage({
-          chatId: incoming.chatId,
+        await editOrSend(telegram, chatId, messageId, {
           text: `${field.labelFa} را وارد کنید (یا /cancel برای انصراف):`,
           keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]],
         });
@@ -143,11 +176,10 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
       const field = FIELD_BY_KEY.get(parsed.key);
       if (field?.options?.some((o) => o.value === parsed.value)) {
         await updateProfileField(env.DB, userId, parsed.key, parsed.value);
-        await telegram.sendMessage({
-          chatId: incoming.chatId,
+        await editOrSend(telegram, chatId, messageId, {
           text: fa.saved(field.labelFa, displayValue(field, parsed.value)),
+          keyboard: profileMenuKeyboard(),
         });
-        await telegram.sendMessage({ chatId: incoming.chatId, text: fa.mainMenu, keyboard: profileMenuKeyboard() });
         return;
       }
     }
@@ -156,25 +188,30 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
     }
     if (parsed.kind === "linkAccount") {
       const code = await createLinkCode(env.DB, userId);
-      await telegram.sendMessage({ chatId: incoming.chatId, text: `${fa.linkCodeHint}\n\n${fa.linkCode(code)}`, keyboard: profileMenuKeyboard() });
+      await editOrSend(telegram, chatId, messageId, {
+        text: `${fa.linkCodeHint}\n\n${fa.linkCode(code)}`,
+        keyboard: profileMenuKeyboard(),
+      });
       return;
     }
     if (parsed.kind === "confirmUnlink") {
       await unlinkAccount(env.DB, userId, "telegram");
-      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.unlinked });
+      await editOrSend(telegram, chatId, messageId, { text: fa.unlinked, keyboard: profileMenuKeyboard() });
       return;
     }
     if (parsed.kind === "confirmDelete") {
       await deleteUserData(env.DB, userId);
-      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.deleted });
+      await editOrSend(telegram, chatId, messageId, { text: fa.deleted });
       return;
     }
     if (parsed.kind === "info") {
-      await sendInfo(env, telegram, incoming.chatId, userId);
+      await editOrSend(telegram, chatId, messageId, await profilePanel(env, chatId, userId));
       return;
     }
 
-    for (const out of handleCallback(incoming)) await telegram.sendMessage(out);
+    for (const out of handleCallback(incoming)) {
+      await editOrSend(telegram, chatId, messageId, { text: out.text, keyboard: out.keyboard });
+    }
   }
 }
 

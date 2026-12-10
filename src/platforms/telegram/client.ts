@@ -14,7 +14,7 @@ export interface TelegramUpdate {
   callback_query?: {
     id: string;
     from?: { id: number; username?: string; first_name?: string; last_name?: string };
-    message?: { chat?: { id: number | string } };
+    message?: { message_id?: number; chat?: { id: number | string } };
     data?: string;
   };
 }
@@ -43,11 +43,14 @@ export class TelegramClient {
   }
 
   async editMessageText(chatId: string, messageId: string, text: string, keyboard?: OutgoingMessage["keyboard"]): Promise<void> {
+    const inline = keyboard?.map((row) => row.map((b) => ({ text: b.label, callback_data: b.callbackData }))) ?? [];
+    // Always send reply_markup: omitting it would keep the OLD buttons.
+    // Empty array clears the keyboard (Telegram keeps it otherwise).
     await this.call("editMessageText", {
       chat_id: chatId,
       message_id: messageId,
       text,
-      ...(keyboard ? { reply_markup: { inline_keyboard: keyboard.map((row) => row.map((b) => ({ text: b.label, callback_data: b.callbackData }))) } } : {}),
+      reply_markup: { inline_keyboard: inline },
     });
   }
 

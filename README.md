@@ -90,6 +90,17 @@ plus regression tests (double `ensureUser`, existing-user `/start` + info
 callback) and a try/catch in the webhook so errors ack 200 + log instead
 of retrying.
 
+## UI/UX rule (2026-12-10): edit-in-place
+
+A button tap **edits the bot message it came from** (new text + new
+keyboard, same `message_id`) instead of stacking new messages. A new
+message is sent **only** in reply to a user-sent message. Implemented via
+`editOrSend` in `src/worker.ts` (falls back to `sendMessage` if the edit
+fails; "message is not modified" is swallowed). Profile view is now a
+single panel (summary + keyboard) instead of two messages. Regression
+tests assert callbacks use `editMessageText` and never `sendMessage`,
+and user messages do the opposite.
+
 ## Bugfix 2026-12-10 #2: duplicate field-grid buttons
 
 The edit-profile grid pushed on every even index, rendering the previous

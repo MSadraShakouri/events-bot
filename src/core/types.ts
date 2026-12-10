@@ -35,6 +35,8 @@ export interface IncomingCallback {
   platform: Platform;
   platformUserId: string;
   chatId: string;
+  /** Id of the bot message the button was tapped on (for edit-in-place). */
+  messageId?: string;
   callbackQueryId: string;
   /** Opaque, short token (Telegram callback_data limit is 64 bytes, PLAN §1). */
   data: string;
