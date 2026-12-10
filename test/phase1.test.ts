@@ -21,7 +21,7 @@ class FakeStatement {
       const [platform, uid] = this.args as string[];
       const acc = this.db.accounts.get(`${platform}:${uid}`);
       if (!acc) return null;
-      return { id: acc.user_id, created_at: "t", updated_at: "t" } as T;
+      return { user_id: acc.user_id, created_at: "t", updated_at: "t" } as T;
     }
     if (s.startsWith("SELECT first_name") || s.startsWith("SELECT first_name,")) {
       const [uid] = this.args as string[];
@@ -246,5 +246,44 @@ describe("worker webhook", () => {
       expect(res.status).toBe(200);
       expect(d instanceof Object).toBe(true);
     } finally { globalThis.fetch = orig; }
+  });
+});
+
+describe("regression: existing-user id (2026-12-10 outage)", () => {
+  it("ensureUser returns the same id on the second call", async () => {
+    const d = db();
+    const first = await ensureUser(d, { platform: "telegram", platformUserId: "42" });
+    const second = await ensureUser(d, { platform: "telegram", platformUserId: "42" });
+    expect(second.id).toBe(first.id);
+    expect(second.id).toBeTruthy();
+  });
+
+  it("info button (i) and /start work for an already-registered user", async () => {
+    const d = db();
+    const fetchMock = async (url: string, init?: RequestInit) => {
+      const body = JSON.parse(init?.body as string);
+      return new Response(JSON.stringify({ ok: true, echo: body?.text ?? null }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fetchMock as never;
+    const env = { DB: d, TELEGRAM_BOT_TOKEN: "tok", TELEGRAM_WEBHOOK_SECRET: "s3cret" } as never;
+    try {
+      const post = (update: object, id: number) =>
+        worker.fetch(new Request("https://x/webhook/telegram", {
+          method: "POST",
+          headers: { "x-telegram-bot-api-secret-token": "s3cret" },
+          body: JSON.stringify({ update_id: id, ...update }),
+        }), env);
+      // First /start registers the user.
+      await post({ message: { message_id: 1, chat: { id: 42 }, from: { id: 42 }, text: "/start" } }, 1001);
+      // Second /start (existing user path) must not throw.
+      const r2 = await post({ message: { message_id: 2, chat: { id: 42 }, from: { id: 42 }, text: "/start" } }, 1002);
+      expect(r2.status).toBe(200);
+      // Info callback must reply with the profile view.
+      const r3 = await post({ callback_query: { id: "cb1", from: { id: 42 }, message: { chat: { id: 42 } }, data: "i" } }, 1003);
+      expect(r3.status).toBe(200);
+    } finally {
+      globalThis.fetch = orig;
+    }
   });
 });

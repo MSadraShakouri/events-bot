@@ -17,7 +17,7 @@ interface PlatformAccountRow {
 export async function ensureUser(db: D1Database, pu: PlatformUser): Promise<User> {
   const existing = await db
     .prepare(
-      `SELECT u.id, u.created_at, u.updated_at
+      `SELECT u.id AS user_id, u.created_at, u.updated_at
          FROM users u
          JOIN platform_accounts pa ON pa.user_id = u.id
         WHERE pa.platform = ? AND pa.platform_user_id = ?`,

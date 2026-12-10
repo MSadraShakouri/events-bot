@@ -4,7 +4,7 @@ import { getProfile, updateProfileField } from "./db/profile";
 import { getFlow, saveFlow, clearFlow } from "./db/flow";
 import { createLinkCode, consumeLinkCode, unlinkAccount, deleteUserData } from "./db/link";
 import { TelegramClient, type TelegramUpdate } from "./platforms/telegram/client";
-import { handleCallback, handleMessage, profileViewText, FLOW_PROFILE } from "./core/handlers";
+import { handleCallback, handleMessage, profileViewText, profileMenuKeyboard, FLOW_PROFILE } from "./core/handlers";
 import { FIELD_BY_KEY, displayValue } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
 import type { IncomingCallback, IncomingMessage } from "./core/types";
@@ -15,7 +15,6 @@ const json = (body: unknown, status = 200) =>
 async function sendInfo(env: Env, telegram: TelegramClient, chatId: string, userId: string): Promise<void> {
   const profile = await getProfile(env.DB, userId);
   await telegram.sendMessage({ chatId, text: profileViewText(profile), keyboard: undefined });
-  const { profileMenuKeyboard } = await import("./core/handlers");
   await telegram.sendMessage({ chatId, text: fa.mainMenu, keyboard: profileMenuKeyboard() });
 }
 
@@ -88,7 +87,6 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
 
     if (text === "/linkme") {
       const code = await createLinkCode(env.DB, userId);
-      const { profileMenuKeyboard } = await import("./core/handlers");
       await telegram.sendMessage({ chatId: incoming.chatId, text: fa.linkCode(code), keyboard: profileMenuKeyboard() });
       return;
     }
@@ -149,7 +147,6 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
           chatId: incoming.chatId,
           text: fa.saved(field.labelFa, displayValue(field, parsed.value)),
         });
-        const { profileMenuKeyboard } = await import("./core/handlers");
         await telegram.sendMessage({ chatId: incoming.chatId, text: fa.mainMenu, keyboard: profileMenuKeyboard() });
         return;
       }
@@ -159,7 +156,6 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
     }
     if (parsed.kind === "linkAccount") {
       const code = await createLinkCode(env.DB, userId);
-      const { profileMenuKeyboard } = await import("./core/handlers");
       await telegram.sendMessage({ chatId: incoming.chatId, text: `${fa.linkCodeHint}\n\n${fa.linkCode(code)}`, keyboard: profileMenuKeyboard() });
       return;
     }
@@ -208,7 +204,12 @@ export default {
       if (!(await claimUpdate(env.DB, "telegram", update.update_id))) {
         return json({ ok: true, duplicate: true });
       }
-      await handleTelegramUpdate(env, update);
+      try {
+        await handleTelegramUpdate(env, update);
+      } catch (err) {
+        // Log and still ack 200: a 500 makes Telegram retry, amplifying errors.
+        console.error("telegram update failed", update.update_id, err);
+      }
       return json({ ok: true });
     }
 

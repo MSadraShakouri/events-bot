@@ -79,6 +79,17 @@ npm run typecheck && npm test
 
 MIT — see [LICENSE](./LICENSE).
 
+## Bugfix 2026-12-10: existing users got no replies
+
+`ensureUser` selected `u.id` but read `existing.user_id` → `undefined` for
+any already-registered user. Phase 0 ignored the return value, so it was
+invisible; Phase 1 used the id for `getFlow`/`getProfile`, so `/start` and
+the info button threw in D1 (`bind undefined`) and sent nothing, while
+find/create buttons (no id use) kept working. Fixed with `u.id AS user_id`,
+plus regression tests (double `ensureUser`, existing-user `/start` + info
+callback) and a try/catch in the webhook so errors ack 200 + log instead
+of retrying.
+
 ## Phase 1 (live 2026-12-10 via MCP deploy, CI pending on push)
 
 - 14-field profile (§3): Persian step wizard — view via 📋/👤, edit one

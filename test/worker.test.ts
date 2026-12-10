@@ -19,7 +19,7 @@ class FakeStatement {
     const account = this.db.accounts.get(`${platform}:${uid}`);
     if (!account) return null;
     const user = this.db.users.get(account.user_id as string)!;
-    return { id: user.id, created_at: user.created_at, updated_at: user.updated_at } as T;
+    return { user_id: user.id, created_at: user.created_at, updated_at: user.updated_at } as T;
   }
   async run() {
     const sql = this.sql.replace(/\s+/g, " ");
