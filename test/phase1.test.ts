@@ -235,10 +235,12 @@ describe("profile fields", () => {
     partial.last_name = "Shakouri";
     const html = profileViewHtml(partial);
     expect(html).toContain("<h3>👤 اطلاعات شخصی من</h3>");
-    expect(html).toContain("<b>پایه</b>");
+    expect(html).toContain("<h4>پایه</h4>");
     expect(html).toContain("<hr/>");
-    expect(html).toContain("🧍 نام: Sadra");
-    expect(html).toContain("❌ شماره دانشجویی");
+    expect(html).toContain("<p>🧍 نام: Sadra</p>");
+    expect(html).toContain("<p>❌ شماره دانشجویی</p>");
+    // Rich Messages: bare newlines collapse — every line must be a block element.
+    expect(html).not.toMatch(/[^a-zA-Z>]\n/);
     // plain fallback still has the same content
     expect(profileViewText(partial)).toContain("🧍 نام: Sadra");
     // user-injected markup is neutralized

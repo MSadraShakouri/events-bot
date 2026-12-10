@@ -91,6 +91,7 @@ describe("handleMessage", () => {
     });
     expect(out[0]!.text).toContain("سلام");
     expect(out[0]!.html).toContain("<blockquote>");
+    expect(out[0]!.html).toContain("<p><b>سلام");
     // user name escaped in HTML, untouched in plain text
     expect(out[0]!.html).toContain("&lt;b&gt;Ali&lt;/b&gt;");
     expect(out[0]!.html).not.toContain("<b>Ali</b>");

@@ -200,7 +200,7 @@ export function profileSummaryHtml(profile: Record<string, string | null>): stri
   const out: string[] = ["<h3>👤 اطلاعات شخصی من</h3>"];
   FIELD_GROUPS.forEach((group, gi) => {
     if (gi > 0) out.push("<hr/>");
-    out.push(`<b>${escapeHtml(group.title)}</b>`);
+    out.push(`<h4>${escapeHtml(group.title)}</h4>`);
     for (const key of group.keys) {
       const f = FIELD_BY_KEY.get(key);
       if (!f) continue;
@@ -208,11 +208,11 @@ export function profileSummaryHtml(profile: Record<string, string | null>): stri
       if (raw) {
         let v = displayValue(f, raw);
         if (v.length > 40) v = v.slice(0, 40) + "…";
-        out.push(`${f.emoji} ${escapeHtml(f.labelFa)}: ${escapeHtml(v)}`);
+        out.push(`<p>${f.emoji} ${escapeHtml(f.labelFa)}: ${escapeHtml(v)}</p>`);
       } else {
-        out.push(`❌ ${escapeHtml(f.labelFa)}`);
+        out.push(`<p>❌ ${escapeHtml(f.labelFa)}</p>`);
       }
     }
   });
-  return out.join("\n");
+  return out.join("");
 }

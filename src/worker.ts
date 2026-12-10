@@ -55,7 +55,7 @@ async function profilePanel(env: Env, chatId: string, userId: string, prefix?: s
   return {
     chatId,
     text: prefix ? `${prefix}\n\n${body}` : body,
-    html: prefix ? `${prefix}\n\n${htmlBody}` : htmlBody,
+    html: prefix ? fa.savedPrefixHtml(prefix) + htmlBody : htmlBody,
     keyboard: profileMenuKeyboard(),
   };
 }
@@ -71,11 +71,12 @@ async function advancedPanelText(env: Env, userId: string): Promise<string> {
 
 async function advancedPanelHtml(env: Env, userId: string): Promise<string> {
   const linked = await getLinkedAccounts(env.DB, userId);
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const line = (p: Platform) => {
     const acc = linked.find((a) => a.platform === p);
-    return acc ? `✅ ${PLATFORM_LABEL_FA[p]}${acc.username ? ` @${acc.username}` : ""}` : `❌ ${PLATFORM_LABEL_FA[p]}`;
+    return acc ? `✅ ${PLATFORM_LABEL_FA[p]}${acc.username ? ` @${esc(acc.username!)}` : ""}` : `❌ ${PLATFORM_LABEL_FA[p]}`;
   };
-  return `${fa.crumbLineHtml(fa.crumbAdvanced, fa.advancedHtml)}\n\nحساب‌های متصل شما:\n${line("telegram")}\n${line("bale")}`;
+  return fa.crumbLineHtml(fa.crumbAdvanced, fa.advancedHtml) + fa.linkedAccountsHtml(line("telegram"), line("bale"));
 }
 
 async function advancedPanel(env: Env, chatId: string, userId: string, prefix?: string): Promise<OutgoingMessage> {
@@ -84,7 +85,7 @@ async function advancedPanel(env: Env, chatId: string, userId: string, prefix?: 
   return {
     chatId,
     text: prefix ? `${prefix}\n\n${body}` : body,
-    html: prefix ? `${prefix}\n\n${htmlBody}` : htmlBody,
+    html: prefix ? fa.savedPrefixHtml(prefix) + htmlBody : htmlBody,
     keyboard: advancedKeyboard(),
   };
 }
@@ -97,7 +98,7 @@ async function startLink(env: Env, chatId: string, userId: string, platform: Pla
   return {
     chatId,
     text: fa.crumbLine(fa.crumbAdvanced, text),
-    html: fa.crumbLineHtml(fa.crumbAdvanced, text),
+    html: fa.crumbLineHtml(fa.crumbAdvanced, fa.linkCodeHtml(code, other)),
     keyboard: advancedKeyboard(),
   };
 }
