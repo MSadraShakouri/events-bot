@@ -1,0 +1,56 @@
+import type { OutgoingMessage } from "../../core/types";
+import { fa, cb } from "./texts";
+
+/** Minimal Telegram Bot API client over fetch — no SDK needed on Workers. */
+
+export interface TelegramUpdate {
+  update_id: number;
+  message?: {
+    message_id: number;
+    chat?: { id: number | string; type?: string };
+    from?: { id: number; username?: string; first_name?: string; last_name?: string };
+    text?: string;
+  };
+  callback_query?: {
+    id: string;
+    from?: { id: number; username?: string; first_name?: string; last_name?: string };
+    message?: { chat?: { id: number | string } };
+    data?: string;
+  };
+}
+
+export class TelegramClient {
+  constructor(private token: string) {}
+
+  private async call(method: string, payload: Record<string, unknown>): Promise<unknown> {
+    const res = await fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`Telegram ${method} failed: ${res.status} ${await res.text()}`);
+    return res.json();
+  }
+
+  async sendMessage(msg: OutgoingMessage): Promise<void> {
+    await this.call("sendMessage", {
+      chat_id: msg.chatId,
+      text: msg.text,
+      ...(msg.keyboard
+        ? { reply_markup: { inline_keyboard: msg.keyboard.map((row) => row.map((b) => ({ text: b.label, callback_data: b.callbackData }))) } }
+        : {}),
+    });
+  }
+
+  async answerCallbackQuery(id: string, text?: string): Promise<void> {
+    await this.call("answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) });
+  }
+}
+
+export function mainMenuKeyboard(): OutgoingMessage["keyboard"] {
+  return [
+    [{ label: fa.findActivity, callbackData: cb.find }],
+    [{ label: fa.createActivity, callbackData: cb.create }],
+    [{ label: fa.myInfo, callbackData: cb.info }],
+  ];
+}

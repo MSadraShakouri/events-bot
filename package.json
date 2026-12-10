@@ -1,0 +1,22 @@
+{
+  "name": "events-bot",
+  "version": "0.0.1",
+  "description": "Kharazmi University activity discovery & registration bot — Telegram first, hosted on Cloudflare Workers",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply events-bot-db --local",
+    "db:migrate": "wrangler d1 migrations apply events-bot-db --remote"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260101.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.77.0"
+  }
+}

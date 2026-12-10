@@ -1,0 +1,21 @@
+{
+  // Phase 0 — Telegram webhook on Cloudflare Workers.
+  // NOTE: `database_id` must be replaced after creating the D1 database
+  // (see README: "Deploy"). Wrangler/workerd does not run on Android/Termux,
+  // so deploys happen in GitHub Actions on an Ubuntu runner (PLAN §19).
+  "name": "events-bot",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "events-bot-db",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "BOT_USERNAME": "KhuEventsBot"
+  }
+}

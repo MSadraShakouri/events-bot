@@ -1,0 +1,71 @@
+import type { PlatformUser, User } from "../core/types";
+
+const now = () => new Date().toISOString();
+export const newId = () => crypto.randomUUID();
+
+interface PlatformAccountRow {
+  user_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * Find-or-create the internal user for a platform account (PLAN §3: low-friction
+ * onboarding — no sign-up form; platform UID is the initial identity).
+ * Idempotent: safe to call on every /start.
+ */
+export async function ensureUser(db: D1Database, pu: PlatformUser): Promise<User> {
+  const existing = await db
+    .prepare(
+      `SELECT u.id, u.created_at, u.updated_at
+         FROM users u
+         JOIN platform_accounts pa ON pa.user_id = u.id
+        WHERE pa.platform = ? AND pa.platform_user_id = ?`,
+    )
+    .bind(pu.platform, pu.platformUserId)
+    .first<PlatformAccountRow>();
+
+  if (existing) {
+    await db
+      .prepare(
+        `UPDATE platform_accounts
+            SET username = COALESCE(?, username),
+                first_name = COALESCE(?, first_name),
+                last_name = COALESCE(?, last_name),
+                updated_at = ?
+          WHERE platform = ? AND platform_user_id = ?`,
+      )
+      .bind(pu.username ?? null, pu.firstName ?? null, pu.lastName ?? null, now(), pu.platform, pu.platformUserId)
+      .run();
+    return { id: existing.user_id, createdAt: existing.created_at, updatedAt: existing.updated_at };
+  }
+
+  const id = newId();
+  const ts = now();
+  await db.batch([
+    db.prepare(`INSERT INTO users (id, created_at, updated_at) VALUES (?, ?, ?)`).bind(id, ts, ts),
+    db.prepare(
+      `INSERT INTO platform_accounts
+         (user_id, platform, platform_user_id, username, first_name, last_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, pu.platform, pu.platformUserId, pu.username ?? null, pu.firstName ?? null, pu.lastName ?? null, ts, ts),
+    db.prepare(`INSERT INTO profiles (user_id, updated_at) VALUES (?, ?)`).bind(id, ts),
+  ]);
+  return { id, createdAt: ts, updatedAt: ts };
+}
+
+/**
+ * Claim an update_id atomically (PLAN §19). Returns false if already processed.
+ * The unique PK is what makes this safe under concurrent duplicate deliveries.
+ */
+export async function claimUpdate(db: D1Database, platform: string, updateId: number): Promise<boolean> {
+  try {
+    await db
+      .prepare(`INSERT INTO processed_updates (platform, update_id, received_at) VALUES (?, ?, ?)`)
+      .bind(platform, updateId, now())
+      .run();
+    return true;
+  } catch {
+    return false; // UNIQUE/PK conflict → duplicate delivery
+  }
+}

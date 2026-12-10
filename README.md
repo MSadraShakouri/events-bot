@@ -1,0 +1,75 @@
+# events-bot
+
+Kharazmi University activity discovery & registration bot — Telegram first
+(@KhuEventsBot), hosted on Cloudflare Workers + D1. Persian (fa-IR) UI.
+
+Product spec: **[PLAN.md](./PLAN.md)** (the single source of truth — §1–§20).
+
+## Status: Phase 0 skeleton ✅
+
+- Webhook Working at `POST /webhook/telegram`, secret-verified, deduplicated
+  by `(platform, update_id)` (PLAN §19).
+- `/start` → Persian welcome + main menu:
+  `پیدا کردن فعالیت و ثبت‌نام` · `ساخت فعالیت` · `اطلاعات شخصی من`
+  (feature buttons reply "coming soon" until Phase 1+ — no dead ends).
+- Person-centric identity: first contact find-or-creates the internal user +
+  linked Telegram account + empty profile (PLAN §3, no sign-up form).
+- D1 schema v1: `users`, `platform_accounts`, `profiles` (14 fields),
+  `processed_updates`, `flow_sessions` (resumable workflows, PLAN §5.2).
+- Architecture: `src/core` is platform-agnostic; `src/platforms/telegram`
+  is the adapter (PLAN §19) — Bale later is a new adapter, not a rewrite.
+
+## Layout
+
+```
+src/
+  worker.ts                  # fetch entry: /health, /webhook/telegram
+  env.ts                     # Worker bindings/secrets
+  core/handlers.ts           # routing decisions (no Telegram API shapes)
+  core/types.ts              # platform-agnostic domain types
+  db/users.ts                # find-or-create user, claimUpdate dedup
+  platforms/telegram/        # client, update types, Persian strings
+migrations/0001_init.sql     # D1 schema
+test/worker.test.ts          # vitest: health, secret, dedup, /start
+.github/workflows/deploy.yml # CI: test → migrate → deploy → set webhook
+```
+
+## Local development
+
+Wrangler/workerd **does not run on Android/Termux** (Unsupported platform),
+so local dev/deploy run in GitHub Actions (Ubuntu). You can still run:
+
+```bash
+npm install
+npm run typecheck && npm test
+```
+
+## Deploy (one-time setup, needs you)
+
+1. **Create the D1 database** (Cloudflare dashboard → Workers & Pages → D1 →
+   Create, name `events-bot-db`) and put its id in `wrangler.jsonc`
+   (`database_id`, replacing `REPLACE_WITH_D1_DATABASE_ID`). Commit that.
+2. **GitHub repo secrets** (Settings → Secrets → Actions):
+   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+   `TELEGRAM_BOT_TOKEN` (from @BotFather for @KhuEventsBot — never commit it),
+   `TELEGRAM_WEBHOOK_SECRET` (any long random string you invent).
+3. **Push to `main`** — Actions run tests, apply D1 migrations, deploy the
+   Worker, set `TELEGRAM_BOT_TOKEN`/`TELEGRAM_WEBHOOK_SECRET` as Worker
+   secrets, and call `setWebhook` with the secret token header.
+4. Open @KhuEventsBot in Telegram and send `/start`.
+
+## Roadmap (from PLAN.md)
+
+| Phase | Scope |
+|---|---|
+| 0 ✅ | Skeleton: webhook, dedup, /start, menu, D1 identity/profile |
+| 1 | Telegram account linking/recovery + 14-field profile editing (§3) |
+| 2 | Form builder + form versions (§5) |
+| 3 | Events, tags, discovery, organizations & publication approval (§6, §16) |
+| 4 | Registration workflow, capacity/waitlist, payments/refunds (§7–§10) |
+| 5 | Messaging/reminders/announcements, exports, feedback (§12, §14, §17) |
+| — | Bale adapter (§20 open question) |
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
