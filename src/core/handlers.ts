@@ -39,16 +39,21 @@ export function advancedKeyboard(): OutgoingMessage["keyboard"] {
 }
 
 /**
- * Edit grid: FULL-WIDTH (one field per row — labels are long in Persian and
- * two-per-row cramps them), fundamental fields first (ORDERED_FIELDS).
- * Exactly ONE emoji per button — the status only:
+ * Edit grid: TWO buttons per row (side by side, compact — 14 fields fit
+ * in 7 rows instead of 14 tall rows), fundamental fields first
+ * (ORDERED_FIELDS). Exactly ONE emoji per button — the status only:
  * ✅ = has a value, ❌ = empty. No per-field emoji here (that was clutter).
  * Pass the profile so statuses are real.
  */
 export function fieldGridKeyboard(profile?: Record<string, string | null>): OutgoingMessage["keyboard"] {
-  const rows = ORDERED_FIELDS.map((f) => [
-    { label: `${profile?.[f.key] ? "✅" : "❌"} ${f.labelFa}`, callbackData: `pf:${f.key}` },
-  ]);
+  const buttons = ORDERED_FIELDS.map((f) => ({
+    label: `${profile?.[f.key] ? "✅" : "❌"} ${f.labelFa}`,
+    callbackData: `pf:${f.key}`,
+  }));
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (let i = 0; i < buttons.length; i += 2) {
+    rows.push(buttons.slice(i, i + 2));
+  }
   rows.push([{ label: fa.back, callbackData: cb.info }]);
   return rows;
 }

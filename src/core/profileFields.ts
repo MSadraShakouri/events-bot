@@ -159,52 +159,30 @@ export const ORDERED_FIELDS: ProfileField[] = FIELD_GROUPS.flatMap((g) =>
 );
 
 /**
- * Info panel: grouped by importance, fundamental first. Only filled fields
- * are listed (one emoji per field); an empty group collapses to one line
- * instead of a dump of empty rows. No progress bar / counter chrome.
+ * Info panel: ALL 14 fields, grouped by importance, fundamental first.
+ * Per line exactly one leading emoji — the field's own emoji when filled,
+ * ❌ when empty:  🧍 نام: Sadra   ·   ❌ شماره دانشجویی
+ * No progress bar, no counters, no collapsed groups — the user sees the
+ * whole profile at a glance and instantly spots what is missing.
  */
 export function profileSummary(profile: Record<string, string | null>): string {
-  const fundamental = FIELD_GROUPS[0]!.keys;
-  const missingFundamental = fundamental
-    .map((k) => FIELD_BY_KEY.get(k))
-    .filter((f): f is ProfileField => f !== undefined && !profile[f.key])
-    .map((f) => (f as ProfileField).labelFa);
-
-  const anyFilled = PROFILE_FIELDS.some((f) => profile[f.key]);
-  if (!anyFilled) {
-    return [
-      "👤 اطلاعات شخصی من",
-      "",
-      "هنوز چیزی ثبت نشده.",
-      "",
-      "اول پایه را کامل کن — برای بیشتر ثبت‌نام‌ها همین‌ها لازم است:",
-      "⭐ نام، شماره دانشجویی و شماره موبایل",
-      "",
-      "برای شروع «✏️ ویرایش اطلاعات» را بزن.",
-    ].join("\n");
-  }
-
   const out: string[] = ["👤 اطلاعات شخصی من", ""];
   for (const group of FIELD_GROUPS) {
-    const filled = group.keys
-      .map((k) => FIELD_BY_KEY.get(k))
-      .filter((f): f is ProfileField => f !== undefined && Boolean(profile[f.key])) as ProfileField[];
     out.push(group.title);
-    if (filled.length === 0) {
-      out.push("— ثبت نشده");
-    } else {
-      for (const f of filled) {
-        let v = displayValue(f!, profile[f.key] ?? null);
+    for (const key of group.keys) {
+      const f = FIELD_BY_KEY.get(key);
+      if (!f) continue;
+      const raw = profile[f.key];
+      if (raw) {
+        let v = displayValue(f, raw);
         if (v.length > 40) v = v.slice(0, 40) + "…";
-        out.push(`${f!.emoji} ${f!.labelFa}: ${v}`);
+        out.push(`${f.emoji} ${f.labelFa}: ${v}`);
+      } else {
+        out.push(`❌ ${f.labelFa}`);
       }
     }
     out.push("");
   }
-  out.push(
-    missingFundamental.length > 0
-      ? `⚠️ پایه ناقص است: ${missingFundamental.join("، ")}`
-      : "✅ پایه کامل است.",
-  );
+  out.push("برای ویرایش «✏️ ویرایش اطلاعات» را بزن.");
   return out.join("\n").trimEnd();
 }

@@ -181,43 +181,46 @@ describe("profile fields", () => {
     const card = PROFILE_FIELDS.find((f) => f.key === "bank_card_number")!;
     expect(displayValue(card, "6037990000000000")).toBe("•••• 0000");
   });
-  it("profile summary: no progress bar, grouped, fundamental first", () => {
+  it("profile summary: ALL 14 fields listed, grouped, fundamental first — ❌ empty / own emoji filled", () => {
     const empty = profileViewText(Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, null])));
     expect(empty).toContain("👤 اطلاعات شخصی من");
-    expect(empty).toContain("هنوز چیزی ثبت نشده");
     expect(empty).not.toContain("█");
     expect(empty).not.toContain("⬜");
     expect(empty).not.toContain("0/14");
+    // Every field appears as an empty line, own emoji NOT shown
+    for (const f of PROFILE_FIELDS) {
+      expect(empty).toContain(`❌ ${f.labelFa}`);
+      expect(empty).not.toContain(`${f.emoji} ${f.labelFa}`);
+    }
+    // Groups still fundamental-first
+    expect(empty.indexOf("⭐ پایه")).toBeLessThan(empty.indexOf("📋 مشخصات فردی"));
+    expect(empty.indexOf("📋 مشخصات فردی")).toBeLessThan(empty.indexOf("💳 اضافی"));
 
     const filledProfile = Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, "x"]));
     filledProfile.gender = "male"; filledProfile.education_level = "bachelor"; filledProfile.dormitory_residency = "dorm";
     const full = profileViewText(filledProfile);
     expect(full).not.toContain("█");
-    expect(full).not.toContain("⬜");
     expect(full).not.toContain("14/14");
-    expect(full).not.toContain("━━");
-    // Group headings, fundamental first
     expect(full.indexOf("⭐ پایه")).toBeLessThan(full.indexOf("📋 مشخصات فردی"));
-    expect(full.indexOf("📋 مشخصات فردی")).toBeLessThan(full.indexOf("💳 اضافی"));
-    // Fundamental fields render before extra ones (bank card last group)
     expect(full.indexOf("نام:")).toBeLessThan(full.indexOf("شماره کارت بانکی"));
-    expect(full.indexOf("شماره دانشجویی")).toBeLessThan(full.indexOf("اطلاعات پزشکی"));
-    for (const f of PROFILE_FIELDS) { expect(full).toContain(f.labelFa); expect(full).toContain(f.emoji); }
-    expect(full).toContain("✅ پایه کامل است");
+    for (const f of PROFILE_FIELDS) {
+      expect(full).toContain(`${f.emoji} ${f.labelFa}:`);
+      expect(full).not.toContain(`❌ ${f.labelFa}`);
+    }
   });
 
-  it("profile summary: partial profile lists missing fundamentals, empty group collapses", () => {
+  it("profile summary: partial profile mixes ❌ lines and filled lines", () => {
     const partial: Record<string, string | null> = Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, null]));
     partial.first_name = "Sadra";
+    partial.phone_number = "09123456789";
     const text = profileViewText(partial);
     expect(text).toContain("⭐ پایه");
     expect(text).toContain("🧍 نام: Sadra");
+    expect(text).toContain("📱 شماره موبایل: 09123456789");
+    expect(text).toContain("❌ شماره دانشجویی");
+    expect(text).toContain("❌ شماره کارت بانکی");
     expect(text).toContain("📋 مشخصات فردی");
-    expect(text).toContain("— ثبت نشده");
-    expect(text).toContain("⚠️ پایه ناقص است");
-    expect(text).toContain("شماره دانشجویی");
-    // Only the one filled field is listed line-by-line — no 14-line dump
-    expect(text.split("\n").filter((l) => l.includes(": x"))).toHaveLength(0);
+    expect(text).toContain("برای ویرایش «✏️ ویرایش اطلاعات» را بزن");
   });
 
   it("main menu is a proper screen, not a bare label", () => {
@@ -389,6 +392,14 @@ describe("regression: field grid duplicates (2026-12-10)", () => {
     expect(new Set(fields.map((b) => b.callbackData)).size).toBe(14);
     expect(new Set(fields.map((b) => b.label)).size).toBe(14);
     expect(buttons.at(-1)!.callbackData).toBe("i"); // back
+  });
+
+  it("edit grid: two buttons per row (compact, side by side)", () => {
+    const kb = fieldGridKeyboard()!;
+    const fieldRows = kb.slice(0, -1); // minus back row
+    expect(fieldRows).toHaveLength(7); // 14 fields / 2 per row
+    for (const row of fieldRows) expect(row).toHaveLength(2);
+    expect(kb.at(-1)).toHaveLength(1); // back row full width
   });
 
   it("edit buttons: exactly one emoji (status only), ❌ for empty, fundamental first", () => {
