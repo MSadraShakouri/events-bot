@@ -91,10 +91,11 @@ MIT — see [LICENSE](./LICENSE).
 - GitHub secrets set: `TELEGRAM_BOT_TOKEN` (from clipboard via
   `termux-clipboard-get`, file deleted + clipboard cleared after use),
   `TELEGRAM_WEBHOOK_SECRET` (generated), `CLOUDFLARE_ACCOUNT_ID`.
-- **Still needed for CI deploys:** `CLOUDFLARE_API_TOKEN` — the MCP OAuth
-  session cannot create API tokens (403 on `/user/tokens`), so create one
-  in the Cloudflare dashboard (Workers template) and add it as a repo
-  secret. Until then CI runs tests and then fails at the wrangler
-  (migrations/deploy) step, as expected.
+- **CI deploys ✅:** `CLOUDFLARE_API_TOKEN` added as repo secret
+  (from clipboard). First run failed with D1 `7403` (token missing D1 Edit);
+  after adding **D1 → Edit** (+ Workers Scripts → Edit) to the token,
+  the workflow succeeded end-to-end: tests → `d1 migrations apply`
+  (tracked in `d1_migrations`) → `wrangler deploy` → worker secrets →
+  `setWebhook`. Run: https://github.com/MSadraShakouri/events-bot/actions/runs/48665601433
 - Next: send `/start` to @KhuEventsBot and verify a row appears in D1
   (`users` / `platform_accounts` / `processed_updates`).
