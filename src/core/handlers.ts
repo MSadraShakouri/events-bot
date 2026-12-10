@@ -29,11 +29,15 @@ export function profileMenuKeyboard(): OutgoingMessage["keyboard"] {
 
 export function fieldGridKeyboard(): OutgoingMessage["keyboard"] {
   const rows: Array<Array<{ label: string; callbackData: string }>> = [];
-  PROFILE_FIELDS.forEach((f, i) => {
+  // Pair fields two-per-row: the forEach body must NOT push on even
+  // indices (that duplicates the previous pair). Push pairs only.
+  let pending: { label: string; callbackData: string } | null = null;
+  for (const f of PROFILE_FIELDS) {
     const button = { label: f.labelFa, callbackData: `pf:${f.key}` };
-    if (i % 2 === 0) rows.push([button]);
-    else rows.push([rows[rows.length - 1]![0]!, button]);
-  });
+    if (pending === null) pending = button;
+    else { rows.push([pending, button]); pending = null; }
+  }
+  if (pending !== null) rows.push([pending]);
   rows.push([{ label: fa.back, callbackData: cb.info }]);
   return rows;
 }

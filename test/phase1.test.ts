@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import worker from "../src/worker";
-import { handleMessage, handleCallback, profileViewText } from "../src/core/handlers";
+import { handleMessage, handleCallback, profileViewText, fieldGridKeyboard } from "../src/core/handlers";
 import { PROFILE_FIELDS, displayValue } from "../src/core/profileFields";
 import { getProfile } from "../src/db/profile";
 import { getFlow, saveFlow, clearFlow } from "../src/db/flow";
@@ -285,5 +285,18 @@ describe("regression: existing-user id (2026-12-10 outage)", () => {
     } finally {
       globalThis.fetch = orig;
     }
+  });
+});
+
+
+describe("regression: field grid duplicates (2026-12-10)", () => {
+  it("has exactly 14 unique field buttons + one back row", () => {
+    const kb = fieldGridKeyboard()!;
+    const buttons = kb.flat();
+    const fields = buttons.filter((b) => b.callbackData.startsWith("pf:"));
+    expect(fields).toHaveLength(14);
+    expect(new Set(fields.map((b) => b.callbackData)).size).toBe(14);
+    expect(new Set(fields.map((b) => b.label)).size).toBe(14);
+    expect(buttons.at(-1)!.callbackData).toBe("i"); // back
   });
 });

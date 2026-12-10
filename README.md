@@ -90,6 +90,12 @@ plus regression tests (double `ensureUser`, existing-user `/start` + info
 callback) and a try/catch in the webhook so errors ack 200 + log instead
 of retrying.
 
+## Bugfix 2026-12-10 #2: duplicate field-grid buttons
+
+The edit-profile grid pushed on every even index, rendering the previous
+pair twice. Rewritten to push only completed pairs; regression test
+asserts 14 unique `pf:` buttons + back row.
+
 ## Phase 1 (live 2026-12-10 via MCP deploy, CI pending on push)
 
 - 14-field profile (§3): Persian step wizard — view via 📋/👤, edit one
