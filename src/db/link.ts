@@ -1,7 +1,11 @@
 import { newId } from "./users";
 
 /**
- * One-time account-linking codes (PLAN §3): relink / recovery.
+ * One-time cross-platform linking codes (PLAN §3): Telegram <-> Bale.
+ * Two-way and symmetric — neither platform is "better". A code generated
+ * on one platform can ONLY be consumed on the OTHER platform. Same-platform
+ * account swaps are NOT self-serve: that is recovery, handled by an
+ * owner-mediated ticket (see db/tickets.ts).
  * The plain code is shown to the user once; only its SHA-256 hash is stored.
  */
 
@@ -19,19 +23,19 @@ export async function hashCode(code: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function createLinkCode(db: D1Database, userId: string): Promise<string> {
+export async function createLinkCode(db: D1Database, userId: string, platform: string): Promise<string> {
   const code = generateCode();
   const now = new Date();
   await db
-    .prepare(`INSERT INTO link_codes (code_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`)
-    .bind(await hashCode(code), userId, now.toISOString(), new Date(now.getTime() + CODE_TTL_MS).toISOString())
+    .prepare(`INSERT INTO link_codes (code_hash, user_id, platform, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`)
+    .bind(await hashCode(code), userId, platform, now.toISOString(), new Date(now.getTime() + CODE_TTL_MS).toISOString())
     .run();
   return code;
 }
 
-export interface LinkResult {
-  targetUserId: string;
-}
+export type ConsumeResult =
+  | { ok: true; targetUserId: string }
+  | { ok: false; error: "invalid" | "same_platform" | "placeholder_has_data" };
 
 /**
  * Bind a (new) platform account to the person who generated the code.
@@ -48,13 +52,17 @@ export async function consumeLinkCode(
   platformUsername: string | undefined,
   firstName: string | undefined,
   lastName: string | undefined,
-): Promise<LinkResult | null> {
+): Promise<ConsumeResult> {
+  const invalid: ConsumeResult = { ok: false, error: "invalid" };
   const hash = await hashCode(code);
   const row = await db
-    .prepare(`SELECT user_id, expires_at, used_at FROM link_codes WHERE code_hash = ?`)
+    .prepare(`SELECT user_id, platform, expires_at, used_at FROM link_codes WHERE code_hash = ?`)
     .bind(hash)
-    .first<{ user_id: string; expires_at: string; used_at: string | null }>();
-  if (!row || row.used_at || new Date(row.expires_at).getTime() < Date.now()) return null;
+    .first<{ user_id: string; platform: string; expires_at: string; used_at: string | null }>();
+  if (!row || row.used_at || new Date(row.expires_at).getTime() < Date.now()) return invalid;
+  // Cross-platform only: a telegram code works in bale and vice versa.
+  // (Default 'telegram' for rows written before migration 0003.)
+  if ((row.platform ?? "telegram") === platform) return { ok: false, error: "same_platform" };
 
   const targetUserId = row.user_id;
   const ts = new Date().toISOString();
@@ -86,7 +94,7 @@ export async function consumeLinkCode(
     } else {
       // Placeholder already has data — do not merge silently; per PLAN §3 a
       // person has one record, so refuse rather than lose data.
-      return null;
+      return { ok: false, error: "placeholder_has_data" };
     }
   }
   stmts.push(
@@ -95,7 +103,7 @@ export async function consumeLinkCode(
     ).bind(targetUserId, platform, platformUserId, platformUsername ?? null, firstName ?? null, lastName ?? null, ts, ts),
   );
   await db.batch(stmts);
-  return { targetUserId };
+  return { ok: true, targetUserId };
 }
 
 export async function unlinkAccount(db: D1Database, userId: string, platform: string): Promise<void> {

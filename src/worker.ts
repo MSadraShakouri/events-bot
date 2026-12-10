@@ -1,33 +1,42 @@
 import type { Env } from "./env";
-import { claimUpdate, ensureUser, findUserId } from "./db/users";
+import { claimUpdate, ensureUser, findUserId, findUserIdByUsername, getLinkedAccounts, getPlatformUid } from "./db/users";
 import { getProfile, updateProfileField } from "./db/profile";
 import { getFlow, saveFlow, clearFlow } from "./db/flow";
 import { createLinkCode, consumeLinkCode, unlinkAccount, deleteUserData } from "./db/link";
-import { TelegramClient, type TelegramUpdate } from "./platforms/telegram/client";
-import { handleCallback, handleMessage, profileViewText, profileMenuKeyboard, FLOW_PROFILE } from "./core/handlers";
+import { createTicket, getTicket, approveTicketMove, rejectTicket } from "./db/tickets";
+import { TelegramClient, mainMenuKeyboard, type BotClient, type TelegramUpdate } from "./platforms/telegram/client";
+import { BaleClient } from "./platforms/bale/client";
+import { handleCallback, handleMessage, profileViewText, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, FLOW_PROFILE, FLOW_RECOVERY } from "./core/handlers";
 import { FIELD_BY_KEY, displayValue } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
+import { PLATFORM_LABEL_FA, otherPlatform, type Platform } from "./core/types";
 import type { IncomingCallback, IncomingMessage, OutgoingMessage } from "./core/types";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
+/** Telegram and Bale are peers (PLAN §1): same core, different adapter. */
+function makeClient(env: Env, platform: Platform): BotClient | null {
+  if (platform === "bale") return env.BALE_BOT_TOKEN ? new BaleClient(env.BALE_BOT_TOKEN) : null;
+  return new TelegramClient(env.TELEGRAM_BOT_TOKEN);
+}
+
 /**
  * UI/UX RULE (2026-12-10): a button tap EDITS the bot message it came from
  * (new text + new keyboard, same message_id) instead of stacking new
  * messages. A NEW message is sent only in reply to a user-sent message.
- * Fallbacks: if Telegram refuses the edit (old message, "not modified" is
- * swallowed), send a fresh message so the user is never left hanging.
+ * Fallbacks: if the platform refuses the edit (old message, "not modified"
+ * is swallowed), send a fresh message so the user is never left hanging.
  */
 async function editOrSend(
-  telegram: TelegramClient,
+  client: BotClient,
   chatId: string,
   messageId: string | undefined,
   out: Pick<OutgoingMessage, "text" | "keyboard">,
 ): Promise<void> {
   if (messageId !== undefined) {
     try {
-      await telegram.editMessageText(chatId, messageId, out.text, out.keyboard);
+      await client.editMessageText(chatId, messageId, out.text, out.keyboard);
       return;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -35,29 +44,74 @@ async function editOrSend(
       console.error("editMessageText failed, falling back to sendMessage", err);
     }
   }
-  await telegram.sendMessage({ chatId, text: out.text, keyboard: out.keyboard });
+  await client.sendMessage({ chatId, text: out.text, keyboard: out.keyboard });
 }
 
 /** Single panel: profile text + its keyboard in ONE message (never two). */
-async function profilePanel(env: Env, chatId: string, userId: string): Promise<OutgoingMessage> {
+async function profilePanel(env: Env, chatId: string, userId: string, prefix?: string): Promise<OutgoingMessage> {
   const profile = await getProfile(env.DB, userId);
-  return { chatId, text: profileViewText(profile), keyboard: profileMenuKeyboard() };
+  const body = profileViewText(profile);
+  return { chatId, text: prefix ? `${prefix}\n\n${body}` : body, keyboard: profileMenuKeyboard() };
 }
 
-/** Handle `/link CODE` after ensureUser has created a (possibly placeholder) record. */
-async function tryLink(env: Env, user: IncomingMessage, code: string): Promise<boolean> {
-  const res = await consumeLinkCode(env.DB, code, user.platform, user.platformUserId, user.username, user.firstName, user.lastName);
-  return res !== null;
+async function advancedPanelText(env: Env, userId: string): Promise<string> {
+  const linked = await getLinkedAccounts(env.DB, userId);
+  const line = (p: Platform) => {
+    const acc = linked.find((a) => a.platform === p);
+    return acc ? `✅ ${PLATFORM_LABEL_FA[p]}${acc.username ? ` @${acc.username}` : ""}` : `⬜ ${PLATFORM_LABEL_FA[p]}`;
+  };
+  return `${fa.advancedHint}\n\nحساب‌های متصل شما:\n${line("telegram")}\n${line("bale")}`;
 }
 
-async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<void> {
-  const telegram = new TelegramClient(env.TELEGRAM_BOT_TOKEN);
+async function advancedPanel(env: Env, chatId: string, userId: string, prefix?: string): Promise<OutgoingMessage> {
+  const body = await advancedPanelText(env, userId);
+  return { chatId, text: prefix ? `${prefix}\n\n${body}` : body, keyboard: advancedKeyboard() };
+}
+
+/** Issue a cross-platform link code for the OTHER platform (two-way). */
+async function startLink(env: Env, chatId: string, userId: string, platform: Platform): Promise<OutgoingMessage> {
+  const other = PLATFORM_LABEL_FA[otherPlatform(platform)];
+  const code = await createLinkCode(env.DB, userId, platform);
+  return { chatId, text: `${fa.linkCodeHint(other)}\n\n${fa.linkCode(code, other)}`, keyboard: advancedKeyboard() };
+}
+
+/** DM the owner (Telegram that we know; Bale if the owner is linked there too). */
+async function notifyOwner(env: Env, ticket: { id: string; platform: string; oldIdentifier: string; reason: string; newUsername: string | null; newFirstName: string | null }): Promise<void> {
+  const text = fa.ownerTicket(
+    PLATFORM_LABEL_FA[ticket.platform as Platform] ?? ticket.platform,
+    `${ticket.newFirstName ?? "—"}${ticket.newUsername ? ` @${ticket.newUsername}` : ""}`,
+    ticket.oldIdentifier,
+    ticket.reason,
+  );
+  const keyboard = [[
+    { label: fa.approveTicket, callbackData: `ra:${ticket.id}` },
+    { label: fa.rejectTicket, callbackData: `rr:${ticket.id}` },
+  ]];
+  try {
+    if (env.OWNER_TELEGRAM_ID) {
+      await new TelegramClient(env.TELEGRAM_BOT_TOKEN).sendMessage({ chatId: env.OWNER_TELEGRAM_ID, text, keyboard });
+    }
+  } catch (err) {
+    console.error("owner telegram notify failed", err);
+  }
+  try {
+    const ownerUserId = env.OWNER_TELEGRAM_ID ? await findUserId(env.DB, "telegram", env.OWNER_TELEGRAM_ID) : null;
+    const ownerBaleUid = ownerUserId ? await getPlatformUid(env.DB, ownerUserId, "bale") : null;
+    const bale = makeClient(env, "bale");
+    if (ownerBaleUid && bale) await bale.sendMessage({ chatId: ownerBaleUid, text, keyboard });
+  } catch (err) {
+    console.error("owner bale notify failed", err);
+  }
+}
+
+async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate): Promise<void> {
+  const client = makeClient(env, platform);
+  if (!client) return; // platform not configured
 
   const msg = update.message;
   if (msg?.chat?.id !== undefined && msg.from) {
-    // User-sent message → NEW message reply is correct here (the rule).
     const incoming: IncomingMessage = {
-      platform: "telegram",
+      platform,
       platformUserId: String(msg.from.id),
       chatId: String(msg.chat.id),
       text: msg.text ?? "",
@@ -65,76 +119,115 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
       firstName: msg.from.first_name,
       lastName: msg.from.last_name,
     };
-    // /link CODE and /start CODE link before ensureUser's placeholder can
-    // swallow the intent: consume first if the account is new, then fall back.
     const text = incoming.text.trim();
+
+    // /link CODE and /start CODE (cross-platform) — before ensureUser's placeholder can swallow it.
     const linkMatch = text.match(/^\/(?:link|start)\s+([A-Za-z0-9]{6,10})$/i);
     if (linkMatch) {
-      const existing = await findUserId(env.DB, "telegram", incoming.platformUserId);
-      if (!existing) {
-        const ok = await tryLink(env, incoming, linkMatch[1]!);
-        await telegram.sendMessage({ chatId: incoming.chatId, text: ok ? fa.linked : fa.linkInvalid });
+      const existing = await findUserId(env.DB, platform, incoming.platformUserId);
+      if (existing) {
+        await client.sendMessage({ chatId: incoming.chatId, text: fa.linkInvalid });
         return;
       }
-      // Already linked to a person — linking a second time would replace
-      // their other account; be explicit instead.
-      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.linkInvalid });
+      const res = await consumeLinkCode(env.DB, linkMatch[1]!, platform, incoming.platformUserId, incoming.username, incoming.firstName, incoming.lastName);
+      await client.sendMessage({
+        chatId: incoming.chatId,
+        text: res.ok ? fa.linked : res.error === "same_platform" ? fa.linkSamePlatform : res.error === "placeholder_has_data" ? fa.linkPlaceholderData : fa.linkInvalid,
+        keyboard: res.ok ? mainMenuKeyboard() : undefined,
+      });
       return;
     }
 
     const user = await ensureUser(env.DB, incoming);
     const userId = user.id;
 
+    // Recovery wizard (free text in two steps; /cancel exits).
+    const flow = await getFlow(env.DB, userId, platform);
+    if (flow?.flow === FLOW_RECOVERY) {
+      if (text === "/cancel" || text === "cancel") {
+        await clearFlow(env.DB, userId, platform);
+        await client.sendMessage(await advancedPanel(env, incoming.chatId, userId, fa.recoverCancelled));
+        return;
+      }
+      if (flow.step === "await_old" && !text.startsWith("/")) {
+        const oldId = text.replace(/^@/, "").trim();
+        if (!/^\d{3,}$/.test(oldId) && !/^[a-zA-Z0-9_]{3,32}$/.test(oldId)) {
+          await client.sendMessage({ chatId: incoming.chatId, text: fa.recoverAskOld });
+          return;
+        }
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_RECOVERY, step: "await_reason", context: { old: oldId } });
+        await client.sendMessage({ chatId: incoming.chatId, text: fa.recoverAskReason });
+        return;
+      }
+      if (flow.step === "await_reason" && !text.startsWith("/") && typeof flow.context.old === "string") {
+        const reason = text.slice(0, 500);
+        const ticket = await createTicket(env.DB, {
+          userId,
+          platform,
+          oldIdentifier: flow.context.old,
+          reason,
+          chatId: incoming.chatId,
+          newUsername: incoming.username,
+          newFirstName: incoming.firstName,
+        });
+        await clearFlow(env.DB, userId, platform);
+        await notifyOwner(env, ticket);
+        await client.sendMessage({ chatId: incoming.chatId, text: fa.recoverSubmitted, keyboard: advancedKeyboard() });
+        return;
+      }
+      if (text.startsWith("/")) {
+        await clearFlow(env.DB, userId, platform); // new command abandons the wizard
+      }
+    }
+
     // profile_edit wizard: free-text answer to the pending field prompt.
-    const flow = await getFlow(env.DB, userId, "telegram");
     if (flow?.flow === FLOW_PROFILE && flow.step === "await_text" && typeof flow.context.field === "string") {
       const field = FIELD_BY_KEY.get(flow.context.field);
       const value = incoming.text.trim().replace(/\s+/g, " ");
       if (text === "/cancel" || text === "cancel") {
-        await clearFlow(env.DB, userId, "telegram");
-        const { profileMenuKeyboard: kb } = await import("./core/handlers");
-        await telegram.sendMessage({ chatId: incoming.chatId, text: fa.cancelled, keyboard: kb() });
+        await clearFlow(env.DB, userId, platform);
+        await client.sendMessage(await profilePanel(env, incoming.chatId, userId, fa.cancelled));
         return;
       }
       if (field && !text.startsWith("/")) {
         const err = field.validate?.(value) ?? null;
         if (err) {
-          await telegram.sendMessage({ chatId: incoming.chatId, text: err });
+          await client.sendMessage({ chatId: incoming.chatId, text: err });
           return; // stay in the wizard so the user can retry
         }
         const stored = field.normalize ? field.normalize(value) : value;
         await updateProfileField(env.DB, userId, field.key, stored);
-        await clearFlow(env.DB, userId, "telegram");
-        await telegram.sendMessage({
-          chatId: incoming.chatId,
-          text: fa.saved(field.labelFa, displayValue(field, stored)),
-          keyboard: profileMenuKeyboard(),
-        });
+        await clearFlow(env.DB, userId, platform);
+        await client.sendMessage(await profilePanel(env, incoming.chatId, userId, fa.saved(field.labelFa, displayValue(field, stored))));
         return;
       }
     }
 
     if (text === "/linkme") {
-      const code = await createLinkCode(env.DB, userId);
-      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.linkCode(code), keyboard: profileMenuKeyboard() });
+      await client.sendMessage(await startLink(env, incoming.chatId, userId, platform));
+      return;
+    }
+    if (text === "/recover") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_RECOVERY, step: "await_old", context: {} });
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]] });
       return;
     }
     if (text === "/unlink") {
-      await unlinkAccount(env.DB, userId, "telegram");
-      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.unlinked, keyboard: profileMenuKeyboard() });
+      await unlinkAccount(env.DB, userId, platform);
+      await client.sendMessage(await advancedPanel(env, incoming.chatId, userId, fa.unlinked));
       return;
     }
     if (text === "/delete") {
       await deleteUserData(env.DB, userId);
-      await telegram.sendMessage({ chatId: incoming.chatId, text: fa.deleted });
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.deleted });
       return;
     }
     if (text === "/profile") {
-      await telegram.sendMessage(await profilePanel(env, incoming.chatId, userId));
+      await client.sendMessage(await profilePanel(env, incoming.chatId, userId));
       return;
     }
 
-    for (const out of handleMessage(incoming)) await telegram.sendMessage(out);
+    for (const out of handleMessage(incoming)) await client.sendMessage(out);
     return;
   }
 
@@ -142,11 +235,11 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
   if (cq?.message?.chat?.id !== undefined && cq.from) {
     // Button tap → EDIT the tapped message in place (the rule). No new
     // messages from this path except edit-failure fallbacks.
-    await telegram.answerCallbackQuery(cq.id);
+    await client.answerCallbackQuery(cq.id);
     const chatId = String(cq.message.chat.id);
     const messageId = cq.message.message_id !== undefined ? String(cq.message.message_id) : undefined;
     const incoming: IncomingCallback = {
-      platform: "telegram",
+      platform,
       platformUserId: String(cq.from.id),
       chatId,
       messageId,
@@ -160,12 +253,19 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
     const userId = user.id;
     const parsed = parseCallback(incoming.data);
 
+    // Edit grid needs the live profile for ✅/⬜ statuses (handlers.ts is DB-free).
+    if (parsed.kind === "editProfile") {
+      const profile = await getProfile(env.DB, userId);
+      await editOrSend(client, chatId, messageId, { text: fa.chooseField, keyboard: fieldGridKeyboard(profile) });
+      return;
+    }
+
     // Wizard entry/exit + side effects that handlers.ts can't do (DB writes).
     if (parsed.kind === "profileField") {
       const field = FIELD_BY_KEY.get(parsed.key);
       if (field?.kind === "text") {
-        await saveFlow(env.DB, userId, "telegram", { flow: FLOW_PROFILE, step: "await_text", context: { field: field.key } });
-        await editOrSend(telegram, chatId, messageId, {
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_PROFILE, step: "await_text", context: { field: field.key } });
+        await editOrSend(client, chatId, messageId, {
           text: `${field.labelFa} را وارد کنید (یا /cancel برای انصراف):`,
           keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]],
         });
@@ -176,41 +276,75 @@ async function handleTelegramUpdate(env: Env, update: TelegramUpdate): Promise<v
       const field = FIELD_BY_KEY.get(parsed.key);
       if (field?.options?.some((o) => o.value === parsed.value)) {
         await updateProfileField(env.DB, userId, parsed.key, parsed.value);
-        await editOrSend(telegram, chatId, messageId, {
-          text: fa.saved(field.labelFa, displayValue(field, parsed.value)),
-          keyboard: profileMenuKeyboard(),
-        });
+        await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId, fa.saved(field.labelFa, displayValue(field, parsed.value))));
         return;
       }
     }
     if (parsed.kind === "cancelFlow") {
-      await clearFlow(env.DB, userId, "telegram");
+      await clearFlow(env.DB, userId, platform);
     }
     if (parsed.kind === "linkAccount") {
-      const code = await createLinkCode(env.DB, userId);
-      await editOrSend(telegram, chatId, messageId, {
-        text: `${fa.linkCodeHint}\n\n${fa.linkCode(code)}`,
-        keyboard: profileMenuKeyboard(),
+      await editOrSend(client, chatId, messageId, await startLink(env, chatId, userId, platform));
+      return;
+    }
+    if (parsed.kind === "recover") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_RECOVERY, step: "await_old", context: {} });
+      await editOrSend(client, chatId, messageId, {
+        text: fa.recoverAskOld,
+        keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]],
       });
       return;
     }
+    if (parsed.kind === "ticketResolve") {
+      const ownerUserId = env.OWNER_TELEGRAM_ID ? await findUserId(env.DB, "telegram", env.OWNER_TELEGRAM_ID) : null;
+      if (!ownerUserId || userId !== ownerUserId) {
+        await editOrSend(client, chatId, messageId, { text: fa.onlyOwner, keyboard: advancedKeyboard() });
+        return;
+      }
+      const ticket = await getTicket(env.DB, parsed.ticketId);
+      if (!ticket) {
+        await editOrSend(client, chatId, messageId, { text: fa.ticketFail("درخواست یافت نشد."), keyboard: advancedKeyboard() });
+        return;
+      }
+      const result = parsed.decision === "approve"
+        ? await approveTicketMove(env.DB, ticket.id, async (tk) =>
+            /^\d+$/.test(tk.oldIdentifier)
+              ? findUserId(env.DB, tk.platform, tk.oldIdentifier)
+              : findUserIdByUsername(env.DB, tk.platform, tk.oldIdentifier),
+          )
+        : await rejectTicket(env.DB, ticket.id);
+      await editOrSend(client, chatId, messageId, {
+        text: result.ok ? (parsed.decision === "approve" ? fa.ticketApprovedOwner : fa.ticketRejectedOwner) : fa.ticketFail(result.ok ? "" : result.error),
+        keyboard: advancedKeyboard(),
+      });
+      // Report the outcome to the requester on THEIR platform.
+      const requesterClient = makeClient(env, ticket.platform as Platform);
+      if (requesterClient) {
+        await requesterClient.sendMessage({ chatId: ticket.chatId, text: fa.ticketResolvedUser(result.ok && parsed.decision === "approve"), keyboard: mainMenuKeyboard() });
+      }
+      return;
+    }
+    if (parsed.kind === "advanced") {
+      await editOrSend(client, chatId, messageId, await advancedPanel(env, chatId, userId));
+      return;
+    }
     if (parsed.kind === "confirmUnlink") {
-      await unlinkAccount(env.DB, userId, "telegram");
-      await editOrSend(telegram, chatId, messageId, { text: fa.unlinked, keyboard: profileMenuKeyboard() });
+      await unlinkAccount(env.DB, userId, platform);
+      await editOrSend(client, chatId, messageId, await advancedPanel(env, chatId, userId, fa.unlinked));
       return;
     }
     if (parsed.kind === "confirmDelete") {
       await deleteUserData(env.DB, userId);
-      await editOrSend(telegram, chatId, messageId, { text: fa.deleted });
+      await editOrSend(client, chatId, messageId, { text: fa.deleted, keyboard: mainMenuKeyboard() });
       return;
     }
     if (parsed.kind === "info") {
-      await editOrSend(telegram, chatId, messageId, await profilePanel(env, chatId, userId));
+      await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId));
       return;
     }
 
     for (const out of handleCallback(incoming)) {
-      await editOrSend(telegram, chatId, messageId, { text: out.text, keyboard: out.keyboard });
+      await editOrSend(client, chatId, messageId, { text: out.text, keyboard: out.keyboard });
     }
   }
 }
@@ -220,15 +354,24 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
-      return json({ ok: true, bot: env.BOT_USERNAME ?? "KhuEventsBot", phase: 1 });
+      return json({ ok: true, bot: env.BOT_USERNAME ?? "KhuEventsBot", phase: 2 });
     }
 
-    if (request.method === "POST" && url.pathname === "/webhook/telegram") {
-      // Fail closed when a secret is configured (PLAN §1/§19: authenticated webhook).
-      if (env.TELEGRAM_WEBHOOK_SECRET) {
+    const tg = request.method === "POST" && url.pathname === "/webhook/telegram";
+    const bale = request.method === "POST" && (url.pathname === "/webhook/bale" || url.pathname.startsWith("/webhook/bale/"));
+    if (tg || bale) {
+      if (tg && env.TELEGRAM_WEBHOOK_SECRET) {
         const secret = request.headers.get("x-telegram-bot-api-secret-token");
         if (secret !== env.TELEGRAM_WEBHOOK_SECRET) return json({ error: "forbidden" }, 403);
       }
+      if (bale) {
+        // Bale has no secret-token header: the secret travels in the URL path.
+        if (!env.BALE_BOT_TOKEN) return json({ error: "bale not configured" }, 500);
+        if (env.BALE_WEBHOOK_SECRET && url.pathname !== `/webhook/bale/${env.BALE_WEBHOOK_SECRET}`) {
+          return json({ error: "forbidden" }, 403);
+        }
+      }
+      const platform: Platform = bale ? "bale" : "telegram";
       let update: TelegramUpdate;
       try {
         update = (await request.json()) as TelegramUpdate;
@@ -238,14 +381,14 @@ export default {
       if (typeof update.update_id !== "number") return json({ error: "bad update" }, 400);
 
       // Dedup before any side effect (PLAN §19) — duplicates get 200, no reprocessing.
-      if (!(await claimUpdate(env.DB, "telegram", update.update_id))) {
+      if (!(await claimUpdate(env.DB, platform, update.update_id))) {
         return json({ ok: true, duplicate: true });
       }
       try {
-        await handleTelegramUpdate(env, update);
+        await handleUpdate(env, platform, update);
       } catch (err) {
-        // Log and still ack 200: a 500 makes Telegram retry, amplifying errors.
-        console.error("telegram update failed", update.update_id, err);
+        // Log and still ack 200: a 500 makes the platform retry, amplifying errors.
+        console.error(`${platform} update failed`, update.update_id, err);
       }
       return json({ ok: true });
     }

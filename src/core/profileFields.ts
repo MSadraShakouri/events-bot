@@ -12,6 +12,8 @@ export interface ChoiceOption {
 export interface ProfileField {
   key: string;
   labelFa: string;
+  /** Single emoji shown next to the field everywhere (info panel + edit grid). */
+  emoji: string;
   kind: "text" | "choice";
   options?: ChoiceOption[];
   /** Returns an error message (Persian) or null if valid. Input is pre-trimmed. */
@@ -26,16 +28,17 @@ const nonEmpty = (label: string) => (input: string) =>
 const simpleText = (label: string): ProfileField => ({
   key: "",
   labelFa: label,
+  emoji: "",
   kind: "text",
   validate: nonEmpty(label),
 });
 void simpleText;
 
 export const PROFILE_FIELDS: ProfileField[] = [
-  { key: "first_name", labelFa: "نام", kind: "text", validate: nonEmpty("نام") },
-  { key: "last_name", labelFa: "نام خانوادگی", kind: "text", validate: nonEmpty("نام خانوادگی") },
+  { key: "first_name", emoji: "🧍", labelFa: "نام", kind: "text", validate: nonEmpty("نام") },
+  { key: "last_name", emoji: "🏷️", labelFa: "نام خانوادگی", kind: "text", validate: nonEmpty("نام خانوادگی") },
   {
-    key: "gender",
+    key: "gender", emoji: "🚻",
     labelFa: "جنسیت",
     kind: "choice",
     options: [
@@ -44,7 +47,7 @@ export const PROFILE_FIELDS: ProfileField[] = [
     ],
   },
   {
-    key: "education_level",
+    key: "education_level", emoji: "🎓",
     labelFa: "مقطع تحصیلی",
     kind: "choice",
     options: [
@@ -54,34 +57,34 @@ export const PROFILE_FIELDS: ProfileField[] = [
       { value: "phd", labelFa: "دکتری" },
     ],
   },
-  { key: "field_of_study", labelFa: "رشته تحصیلی", kind: "text", validate: nonEmpty("رشته تحصیلی") },
+  { key: "field_of_study", emoji: "📚", labelFa: "رشته تحصیلی", kind: "text", validate: nonEmpty("رشته تحصیلی") },
   {
-    key: "entry_year",
+    key: "entry_year", emoji: "🗓️",
     labelFa: "سال ورود به دانشگاه",
     kind: "text",
     validate: (v) => (/^\d{4}$/.test(v) && Number(v) >= 1370 && Number(v) <= 1450 ? null : "سال ورود باید یک عدد ۴ رقمی معتبر باشد، مثلاً ۱۴۰۳."),
   },
   {
-    key: "phone_number",
+    key: "phone_number", emoji: "📱",
     labelFa: "شماره موبایل",
     kind: "text",
     validate: (v) => (/^09\d{9}$/.test(v) ? null : "شماره موبایل باید با 09 شروع و ۱۱ رقم باشد، مثلاً 09123456789."),
   },
   {
-    key: "student_number",
+    key: "student_number", emoji: "🎫",
     labelFa: "شماره دانشجویی",
     kind: "text",
     validate: (v) => (/^\d{5,15}$/.test(v) ? null : "شماره دانشجویی باید ۵ تا ۱۵ رقم باشد."),
   },
   {
-    key: "national_id",
+    key: "national_id", emoji: "🪪",
     labelFa: "شماره ملی",
     kind: "text",
     validate: (v) => (/^\d{10}$/.test(v) ? null : "شماره ملی باید دقیقاً ۱۰ رقم باشد."),
   },
-  { key: "father_name", labelFa: "نام پدر", kind: "text", validate: nonEmpty("نام پدر") },
+  { key: "father_name", emoji: "👪", labelFa: "نام پدر", kind: "text", validate: nonEmpty("نام پدر") },
   {
-    key: "date_of_birth",
+    key: "date_of_birth", emoji: "🎂",
     labelFa: "تاریخ تولد",
     kind: "text",
     validate: (v) => {
@@ -93,7 +96,7 @@ export const PROFILE_FIELDS: ProfileField[] = [
     },
   },
   {
-    key: "dormitory_residency",
+    key: "dormitory_residency", emoji: "🏠",
     labelFa: "وضعیت خوابگاه",
     kind: "choice",
     options: [
@@ -102,13 +105,13 @@ export const PROFILE_FIELDS: ProfileField[] = [
     ],
   },
   {
-    key: "medical_info",
+    key: "medical_info", emoji: "🏥",
     labelFa: "اطلاعات پزشکی",
     kind: "text",
     validate: (v) => (v.length > 500 ? "اطلاعات پزشکی خیلی طولانی است (حداکثر ۵۰۰ کاراکتر)." : null),
   },
   {
-    key: "bank_card_number",
+    key: "bank_card_number", emoji: "💳",
     labelFa: "شماره کارت بانکی",
     kind: "text",
     normalize: (v) => v.replace(/[\s-]/g, ""),
@@ -127,7 +130,29 @@ export function displayValue(field: ProfileField, value: string | null | undefin
   return value;
 }
 
+/** Progress bar for labelFa completion, 10 cells. */
+export function progressBar(filled: number, total: number): string {
+  const cells = 10;
+  const on = Math.round((filled / total) * cells);
+  return "█".repeat(on) + "⬜".repeat(cells - on);
+}
+
+/**
+ * Compact info panel (not a 14-line dump): header + progress, then ONLY the
+ * filled fields with their emojis; empties collapse to a single count line.
+ */
 export function profileSummary(profile: Record<string, string | null>): string {
-  const lines = PROFILE_FIELDS.map((f) => `${f.labelFa}: ${displayValue(f, profile[f.key] ?? null)}`);
-  return lines.join("\n");
+  const filled = PROFILE_FIELDS.filter((f) => profile[f.key]);
+  const empty = PROFILE_FIELDS.length - filled.length;
+  const head = `👤 اطلاعات من\n━━━━━━━━━━\n✅ ${filled.length}/${PROFILE_FIELDS.length} تکمیل  ${progressBar(filled.length, PROFILE_FIELDS.length)}`;
+  if (filled.length === 0) {
+    return `${head}\n\nهنوز چیزی ثبت نشده.\nبرای شروع، «✏️ ویرایش اطلاعات» را بزن.`;
+  }
+  const lines = filled.map((f) => {
+    let v = displayValue(f, profile[f.key] ?? null);
+    if (v.length > 40) v = v.slice(0, 40) + "…";
+    return `${f.emoji} ${f.labelFa}: ${v}`;
+  });
+  const tail = empty > 0 ? `\n\n⬜ ${empty} مورد خالی` : `\n\n🎉 همه موارد کامل است!`;
+  return `${head}\n\n${lines.join("\n")}${tail}`;
 }

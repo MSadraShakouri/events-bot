@@ -1,6 +1,13 @@
 import type { OutgoingMessage } from "../../core/types";
 import { fa, cb } from "./texts";
 
+/** Adapter surface the worker depends on (Telegram + Bale both implement it). */
+export interface BotClient {
+  sendMessage(msg: OutgoingMessage): Promise<void>;
+  editMessageText(chatId: string, messageId: string, text: string, keyboard?: OutgoingMessage["keyboard"]): Promise<void>;
+  answerCallbackQuery(id: string, text?: string): Promise<void>;
+}
+
 /** Minimal Telegram Bot API client over fetch — no SDK needed on Workers. */
 
 export interface TelegramUpdate {

@@ -15,25 +15,49 @@ export const fa = {
   // --- Phase 1: profile + linking (PLAN §3) ---
   yourInfo: "اطلاعات شخصی شما:",
   editProfile: "✏️ ویرایش اطلاعات",
-  chooseField: "کدام مورد را می‌خواهید ویرایش کنید؟",
+  chooseField: "کدام مورد را می‌خواهید ویرایش کنید؟\n✅ = پر شده · ⬜ = خالی",
+  advanced: "⚙️ پیشرفته",
+  advancedHint: "⚙️ پیشرفته\n\n🔗 اتصال تلگرام و بله: دو طرفه و برابر — در هر پلتفرم کد بسازید و در پلتفرم دیگر وارد کنید تا هر دو حساب یک انسان و یک پروفایل باشند.\n\n🆘 بازیابی حساب: اگر به حساب قبلی دسترسی ندارید، درخواست می‌فرستید و مالک بات بعد از بررسی منتقلش می‌کند.\n\n🔌 قطع اتصال: جدا کردن همین حساب (اطلاعات می‌ماند)\n🗑️ حذف اطلاعات: پاک شدن کامل پروفایل",
   back: "↩️ بازگشت",
   cancel: "❌ انصراف",
   cancelled: "عملیات لغو شد.",
   saved: (field: string, value: string) => `«${field}» به «${value}» به‌روزرسانی شد.`,
   saveValue: (key: string, value: string) => `«${key}» به «${value}» به‌روزرسانی شد.`,
-  backToMenu: "‹ بازگشت به منوی اصلی",
-  linkAccount: "🔗 اتصال حساب دیگر",
+  backToMenu: "🏠 منوی اصلی",
+  // --- Cross-platform linking: Telegram <-> Bale, two-way, peers (PLAN §1/§3) ---
+  linkAccount: "🔗 اتصال تلگرام و بله",
+  linkCodeHint: (other: string) =>
+    `این کد فقط برای پلتفرم دیگر (${other}) است — تلگرام و بله دو طرفه و برابرند، هیچ‌کدام بر دیگری برتری ندارد.\n\nکد را در حساب ${other} خود با دستور زیر وارد کنید تا هر دو حساب به یک انسان و یک پروفایل وصل شوند. کد ۱۰ دقیقه اعتبار دارد و فقط یک‌بار قابل استفاده است.`,
+  linkCode: (code: string, other: string) =>
+    `کد اتصال شما برای ${other} (۱۰ دقیقه اعتبار):\n\n${code}\n\nدر حساب ${other} خود بنویسید:\n/link ${code}`,
+  linkWithCode: (code: string) => `در حال اتصال حساب شما با کد ${code}…`,
+  linked: "حساب شما با موفقیت به همان انسان و پروفایل متصل شد. ✅ حالا در هر دو پلتفرم به اطلاعات و ثبت‌نام‌هایتان دسترسی دارید.",
+  linkInvalid: "کد اتصال معتبر نیست یا منقضی شده است. ❌",
+  linkSamePlatform: "این کد هم‌منصوری فقط برای اتصال بین تلگرام و بله است. اگر به حساب قبلی‌تان دسترسی ندارید، از «🆘 بازیابی حساب» در بخش پیشرفته استفاده کنید.",
+  linkPlaceholderData: "حساب جدید شما روی این پلتفرم قبلاً اطلاعاتی دارد و اتصال خودکار ممکن نیست. برای راهنمایی، درخواست بازیابی ثبت کنید.",
+  // --- Recovery: owner-mediated ticket, NOT self-serve ---
+  recoverAccount: "🆘 بازیابی حساب",
+  recoverAskOld: "برای بازیابی، نام کاربری (یوزرنیم بدون @) یا شناسه‌ی عددی حساب قبلی‌تان را بفرستید:\n\nمثال: oldusername یا 123456789\n\n(یا /cancel برای انصراف)",
+  recoverAskReason: "در یک جمله بگویید چه اتفاقی افتاده است (مثلاً: گوشی‌ام را گم کردم / شماره‌ام عوض شده / به حساب قبلی دسترسی ندارم):",
+  recoverSubmitted: "درخواست بازیابی شما ثبت و برای مالک بات ارسال شد. 🙏 بعد از بررسی و تأیید، حساب قبلی شما به این حساب منتقل می‌شود و همین‌جا خبرتان می‌کنیم.",
+  recoverCancelled: "درخواست بازیابی لغو شد.",
+  ownerTicket: (platform: string, newUser: string, oldId: string, reason: string) =>
+    `🆘 درخواست بازیابی حساب\n\nپلتفرم: ${platform}\nحساب جدید: ${newUser}\nحساب قبلی (ادعاشده): ${oldId}\nدلیل: ${reason}\n\nبا تأیید، پروفایل حساب قبلی به حساب جدید منتقل می‌شود و اتصال قبلی قطع می‌گردد. از روی پروفایل قبلی (شماره دانشجویی/ملی و…) هویت را بررسی کنید.`,
+  approveTicket: "✅ تأیید و انتقال",
+  rejectTicket: "❌ رد درخواست",
+  ticketApprovedOwner: "درخواست تأیید و حساب منتقل شد. ✅",
+  ticketRejectedOwner: "درخواست رد شد.",
+  ticketResolvedUser: (ok: boolean) =>
+    ok ? "✅ درخواست بازیابی شما تأیید شد! حساب قبلی‌تان به این حساب منتقل شد و همه‌ی اطلاعات و ثبت‌نام‌هایتان اینجاست. از /start ادامه دهید."
+       : "❌ درخواست بازیابی شما رد شد. اگر فکر می‌کنید اشتباهی رخ داده، دوباره با اطلاعات دقیق‌تر درخواست بدهید.",
+  ticketFail: (why: string) => `انتقال انجام نشد: ${why}`,
+  onlyOwner: "فقط مالک بات می‌تواند این درخواست را بررسی کند.",
   unlinkAccount: "🔌 قطع اتصال این حساب",
   deleteData: "🗑️ حذف اطلاعات من",
-  linkCodeHint: "برای اتصال یک حساب دیگر، از بخش اتصال حساب در همین حساب یک «کد اتصال» بگیرید و آن را در حساب جدید با دستور /link CODE وارد کنید. کد ۱۰ دقیقه اعتبار دارد.",
-  linkCode: (code: string) => `کد اتصال شما (۱۰ دقیقه اعتبار دارد):\n\n${code}\n\nاین کد را در حساب جدید با دستور زیر وارد کنید:\n/link ${code}`,
-  linkWithCode: (code: string) => `در حال اتصال حساب شما با کد ${code}…`,
-  linked: "حساب جدید با موفقیت به اطلاعات شخصی شما متصل شد. ✅",
-  linkInvalid: "کد اتصال معتبر نیست یا منقضی شده است. ❌",
-  confirmUnlink: "آیا مطمئنید می‌خواهید اتصال این حساب (تلگرام) قطع شود؟ اطلاعات شخصی شما حذف نمی‌شود و با یک کد اتصال می‌توانید دوباره وصل شوید.",
+  confirmUnlink: "آیا مطمئنید می‌خواهید اتصال این حساب قطع شود؟ اطلاعات شخصی شما حذف نمی‌شود. برای وصل شدن دوباره می‌توانید در پلتفرم دیگر کد اتصال بسازید.",
   yesUnlink: "بله، قطع شود",
   unlinked: "اتصال این حساب قطع شد. اطلاعات شخصی شما حفظ شده است.",
-  confirmDelete: "⚠️ این عمل همه اطلاعات شخصی شما (پروفایل و حساب‌های متصل) را برای همیشه حذف می‌کند و قابل برگشت نیست. ادامه می‌دهید؟",
+  confirmDelete: "⚠️ این عمل همه اطلاعات شخصی شما (پروفایل و حساب‌های متصل) را برای همیشه حذف می‌کند و قابل برگشت نیست. ادامه می-दید؟",
   yesDelete: "بله، همه را حذف کن",
   deleted: "همه اطلاعات شما حذف شد.",
 } as const;
@@ -52,6 +76,8 @@ export const cb = {
   confirmDelete: "cd",
   cancelFlow: "x",
   backToMenu: "b",
+  advanced: "adv",
+  recover: "rec",
 } as const;
 
 /**
@@ -59,7 +85,8 @@ export const cb = {
  * Formats: single-letter tokens, `pf:<fieldKey>`, `pc:<fieldKey>:<value>`.
  */
 export type ParsedCallback =
-  | { kind: "menu" | "find" | "create" | "info" | "editProfile" | "linkAccount" | "unlinkAccount" | "deleteData" | "confirmUnlink" | "confirmDelete" | "cancelFlow" | "backToMenu" }
+  | { kind: "menu" | "find" | "create" | "info" | "editProfile" | "advanced" | "linkAccount" | "recover" | "unlinkAccount" | "deleteData" | "confirmUnlink" | "confirmDelete" | "cancelFlow" | "backToMenu" }
+  | { kind: "ticketResolve"; decision: "approve" | "reject"; ticketId: string }
   | { kind: "profileField"; key: string }
   | { kind: "profileChoice"; key: string; value: string }
   | { kind: "unknown" };
@@ -69,12 +96,18 @@ export function parseCallback(data: string): ParsedCallback {
   if (pf) return { kind: "profileField", key: pf[1]! };
   const pc = data.match(/^pc:([a-z_]+):([a-z_]+)$/);
   if (pc) return { kind: "profileChoice", key: pc[1]!, value: pc[2]! };
+  const ra = data.match(/^ra:([0-9a-f-]{36})$/);
+  if (ra) return { kind: "ticketResolve", decision: "approve", ticketId: ra[1]! };
+  const rr = data.match(/^rr:([0-9a-f-]{36})$/);
+  if (rr) return { kind: "ticketResolve", decision: "reject", ticketId: rr[1]! };
   switch (data) {
     case cb.menu: return { kind: "menu" };
     case cb.find: return { kind: "find" };
     case cb.create: return { kind: "create" };
     case cb.info: return { kind: "info" };
     case cb.editProfile: return { kind: "editProfile" };
+    case cb.advanced: return { kind: "advanced" };
+    case cb.recover: return { kind: "recover" };
     case cb.linkAccount: return { kind: "linkAccount" };
     case cb.unlinkAccount: return { kind: "unlinkAccount" };
     case cb.deleteData: return { kind: "deleteData" };

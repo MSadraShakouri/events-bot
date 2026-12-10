@@ -13,31 +13,40 @@ import { PROFILE_FIELDS, FIELD_BY_KEY, profileSummary } from "./profileFields";
  */
 
 export const FLOW_PROFILE = "profile_edit";
+export const FLOW_RECOVERY = "recovery";
 export const FLOW_LINK_ENTER = "link_enter";
 
 export const btn = (label: string, callbackData: string) => ({ label, callbackData });
 
+/** Info page: only the two everyday actions + home. Everything else lives in Advanced. */
 export function profileMenuKeyboard(): OutgoingMessage["keyboard"] {
   return [
     [{ label: fa.editProfile, callbackData: cb.editProfile }],
-    [{ label: fa.linkAccount, callbackData: cb.linkAccount }],
-    [{ label: fa.unlinkAccount, callbackData: cb.unlinkAccount }],
-    [{ label: fa.deleteData, callbackData: cb.deleteData }],
+    [{ label: fa.advanced, callbackData: cb.advanced }],
     [{ label: fa.backToMenu, callbackData: cb.menu }],
   ];
 }
 
-export function fieldGridKeyboard(): OutgoingMessage["keyboard"] {
-  const rows: Array<Array<{ label: string; callbackData: string }>> = [];
-  // Pair fields two-per-row: the forEach body must NOT push on even
-  // indices (that duplicates the previous pair). Push pairs only.
-  let pending: { label: string; callbackData: string } | null = null;
-  for (const f of PROFILE_FIELDS) {
-    const button = { label: f.labelFa, callbackData: `pf:${f.key}` };
-    if (pending === null) pending = button;
-    else { rows.push([pending, button]); pending = null; }
-  }
-  if (pending !== null) rows.push([pending]);
+/** Advanced (recovery / danger zone): linking, unlink, delete. Back goes to Info. */
+export function advancedKeyboard(): OutgoingMessage["keyboard"] {
+  return [
+    [{ label: fa.linkAccount, callbackData: cb.linkAccount }],
+    [{ label: fa.recoverAccount, callbackData: cb.recover }],
+    [{ label: fa.unlinkAccount, callbackData: cb.unlinkAccount }],
+    [{ label: fa.deleteData, callbackData: cb.deleteData }],
+    [{ label: fa.back, callbackData: cb.info }],
+  ];
+}
+
+/**
+ * Edit grid: FULL-WIDTH (one field per row — labels are long in Persian and
+ * two-per-row cramps them) with a status emoji per field:
+ * ✅ = has a value, ⬜ = empty. Pass the profile so statuses are real.
+ */
+export function fieldGridKeyboard(profile?: Record<string, string | null>): OutgoingMessage["keyboard"] {
+  const rows = PROFILE_FIELDS.map((f) => [
+    { label: `${profile?.[f.key] ? "✅" : "⬜"} ${f.emoji} ${f.labelFa}`, callbackData: `pf:${f.key}` },
+  ]);
   rows.push([{ label: fa.back, callbackData: cb.info }]);
   return rows;
 }
@@ -50,7 +59,7 @@ export function choiceKeyboard(key: string, options: { value: string; labelFa: s
 }
 
 export function profileViewText(profile: Record<string, string | null>): string {
-  return `${fa.yourInfo}\n\n${profileSummary(profile)}`;
+  return profileSummary(profile);
 }
 
 const LINK_CODE_RE = /^[A-Za-z0-9]{6,10}$/;
@@ -73,17 +82,20 @@ export function handleMessage(msg: IncomingMessage): OutgoingMessage[] {
     return [{ chatId: msg.chatId, text: fa.yourInfo, keyboard: profileMenuKeyboard() }];
   }
   if (text === "/linkme") {
-    return [{ chatId: msg.chatId, text: fa.linkAccount, keyboard: profileMenuKeyboard() }];
+    return [{ chatId: msg.chatId, text: fa.linkAccount, keyboard: advancedKeyboard() }];
+  }
+  if (text === "/recover") {
+    return [{ chatId: msg.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]] }];
   }
   const linkMatch = text.match(/^\/link\s+([A-Za-z0-9]{6,10})$/i);
   if (linkMatch) {
     return [{ chatId: msg.chatId, text: fa.linkWithCode(linkMatch[1]!), keyboard: mainMenuKeyboard() }];
   }
   if (text === "/unlink") {
-    return [{ chatId: msg.chatId, text: fa.confirmUnlink, keyboard: [[{ label: fa.yesUnlink, callbackData: cb.confirmUnlink }, { label: fa.cancel, callbackData: cb.menu }]] }];
+    return [{ chatId: msg.chatId, text: fa.confirmUnlink, keyboard: [[{ label: fa.yesUnlink, callbackData: cb.confirmUnlink }, { label: fa.cancel, callbackData: cb.advanced }]] }];
   }
   if (text === "/delete") {
-    return [{ chatId: msg.chatId, text: fa.confirmDelete, keyboard: [[{ label: fa.yesDelete, callbackData: cb.confirmDelete }, { label: fa.cancel, callbackData: cb.menu }]] }];
+    return [{ chatId: msg.chatId, text: fa.confirmDelete, keyboard: [[{ label: fa.yesDelete, callbackData: cb.confirmDelete }, { label: fa.cancel, callbackData: cb.advanced }]] }];
   }
   return [{ chatId: msg.chatId, text: fa.unknownCommand, keyboard: mainMenuKeyboard() }];
 }
@@ -119,12 +131,19 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
       return [{ chatId: cq.chatId, text: fa.cancelled, keyboard: profileMenuKeyboard() }];
     case "editProfile":
       return [{ chatId: cq.chatId, text: fa.chooseField, keyboard: fieldGridKeyboard() }];
+    case "advanced":
+      return [{ chatId: cq.chatId, text: fa.advancedHint, keyboard: advancedKeyboard() }];
     case "linkAccount":
-      return [{ chatId: cq.chatId, text: fa.linkAccount, keyboard: profileMenuKeyboard() }];
+      return [{ chatId: cq.chatId, text: fa.linkAccount, keyboard: advancedKeyboard() }];
+    case "recover":
+      return [{ chatId: cq.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]] }];
     case "unlinkAccount":
-      return [{ chatId: cq.chatId, text: fa.confirmUnlink, keyboard: [[{ label: fa.yesUnlink, callbackData: cb.confirmUnlink }, { label: fa.cancel, callbackData: cb.info }]] }];
+      return [{ chatId: cq.chatId, text: fa.confirmUnlink, keyboard: [[{ label: fa.yesUnlink, callbackData: cb.confirmUnlink }, { label: fa.cancel, callbackData: cb.advanced }]] }];
     case "deleteData":
-      return [{ chatId: cq.chatId, text: fa.confirmDelete, keyboard: [[{ label: fa.yesDelete, callbackData: cb.confirmDelete }, { label: fa.cancel, callbackData: cb.info }]] }];
+      return [{ chatId: cq.chatId, text: fa.confirmDelete, keyboard: [[{ label: fa.yesDelete, callbackData: cb.confirmDelete }, { label: fa.cancel, callbackData: cb.advanced }]] }];
+    case "ticketResolve":
+      // Handled in worker.ts (owner check + DB move); never reached via pure routing.
+      return [{ chatId: cq.chatId, text: fa.onlyOwner, keyboard: profileMenuKeyboard() }];
     case "backToMenu":
       return [{ chatId: cq.chatId, text: fa.mainMenu, keyboard: mainMenuKeyboard() }];
     case "unknown":

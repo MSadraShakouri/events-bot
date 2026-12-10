@@ -3,11 +3,15 @@
  * via platform adapters). Nothing in src/core may import Telegram/Bale types.
  */
 
-export type Platform = "telegram";
+export type Platform = "telegram" | "bale";
+
+/** Persian label for a platform (neither is "better" — they are peers, PLAN §1). */
+export const PLATFORM_LABEL_FA: Record<Platform, string> = { telegram: "تلگرام", bale: "بله" };
+export const otherPlatform = (p: Platform): Platform => (p === "telegram" ? "bale" : "telegram");
 
 export interface PlatformUser {
   platform: Platform;
-  /** Platform-side UID (Telegram user id). Initial identity mechanism (PLAN §3). */
+  /** Platform-side UID (Telegram/Bale user id). Initial identity mechanism (PLAN §3). */
   platformUserId: string;
   username?: string;
   firstName?: string;

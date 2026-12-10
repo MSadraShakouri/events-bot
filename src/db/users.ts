@@ -78,3 +78,36 @@ export async function findUserId(db: D1Database, platform: string, platformUserI
     .first<{ user_id: string }>();
   return row?.user_id ?? null;
 }
+
+/** Internal user id by platform username (recovery-ticket lookup), or null. */
+export async function findUserIdByUsername(db: D1Database, platform: string, username: string): Promise<string | null> {
+  const row = await db
+    .prepare(`SELECT user_id FROM platform_accounts WHERE platform = ? AND LOWER(username) = LOWER(?) LIMIT 1`)
+    .bind(platform, username.replace(/^@/, ""))
+    .first<{ user_id: string }>();
+  return row?.user_id ?? null;
+}
+
+export interface LinkedAccount {
+  platform: string;
+  platformUserId: string;
+  username: string | null;
+}
+
+/** All platform accounts currently linked to a person (for the Advanced panel). */
+export async function getLinkedAccounts(db: D1Database, userId: string): Promise<LinkedAccount[]> {
+  const rows = await db
+    .prepare(`SELECT platform, platform_user_id, username FROM platform_accounts WHERE user_id = ? ORDER BY platform`)
+    .bind(userId)
+    .all<{ platform: string; platform_user_id: string; username: string | null }>();
+  return rows.results.map((r) => ({ platform: r.platform, platformUserId: r.platform_user_id, username: r.username }));
+}
+
+/** Chat id (platform UID) of a person's account on a given platform, if linked. */
+export async function getPlatformUid(db: D1Database, userId: string, platform: string): Promise<string | null> {
+  const row = await db
+    .prepare(`SELECT platform_user_id FROM platform_accounts WHERE user_id = ? AND platform = ?`)
+    .bind(userId, platform)
+    .first<{ platform_user_id: string }>();
+  return row?.platform_user_id ?? null;
+}

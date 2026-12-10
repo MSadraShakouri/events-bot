@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import worker from "../src/worker";
-import { handleMessage, handleCallback, profileViewText, fieldGridKeyboard } from "../src/core/handlers";
+import { handleMessage, handleCallback, profileViewText, fieldGridKeyboard, advancedKeyboard } from "../src/core/handlers";
 import { PROFILE_FIELDS, displayValue } from "../src/core/profileFields";
 import { getProfile } from "../src/db/profile";
 import { getFlow, saveFlow, clearFlow } from "../src/db/flow";
 import { createLinkCode, consumeLinkCode, unlinkAccount, deleteUserData, hashCode } from "../src/db/link";
+import { createTicket, approveTicketMove, rejectTicket } from "../src/db/tickets";
 import { ensureUser } from "../src/db/users";
 import { parseCallback } from "../src/platforms/telegram/texts";
 
@@ -28,6 +29,23 @@ class FakeStatement {
       const p = this.db.profiles.get(uid!);
       return (p ? { first_name: p.first_name ?? null } : null) as T;
     }
+    if (s.startsWith("SELECT id, user_id, platform, old_identifier")) {
+      const [id] = this.args as string[];
+      const tk = this.db.tickets.get(id!);
+      return (tk ? { id: tk.id, user_id: tk.user_id, platform: tk.platform, old_identifier: tk.old_identifier, reason: tk.reason, chat_id: tk.chat_id, new_username: tk.new_username, new_first_name: tk.new_first_name, status: tk.status, created_at: tk.created_at } : null) as T;
+    }
+    if (s.startsWith("SELECT platform_user_id, username, first_name, last_name FROM platform_accounts")) {
+      const [uid, platform] = this.args as string[];
+      const acc = this.db.accounts.get(`${platform}:${[...this.db.accounts.values()].find((a) => a.user_id === uid)?.platform_user_id ?? ""}`);
+      return (acc ? { platform_user_id: acc.platform_user_id, username: acc.username, first_name: acc.first_name, last_name: acc.last_name } : null) as T;
+    }
+    if (s.startsWith("SELECT user_id FROM platform_accounts WHERE platform = ? AND LOWER")) {
+      const [platform, username] = this.args as string[];
+      for (const acc of this.db.accounts.values()) {
+        if (acc.platform === platform && String(acc.username ?? "").toLowerCase() === username!.toLowerCase()) return { user_id: acc.user_id } as T;
+      }
+      return null;
+    }
     if (s.startsWith("SELECT user_id FROM platform_accounts")) {
       const [platform, uid] = this.args as string[];
       const acc = this.db.accounts.get(`${platform}:${uid}`);
@@ -38,10 +56,10 @@ class FakeStatement {
       const body = this.db.flows.get(`${uid}:${platform}`);
       return (body ? { state_json: body } : null) as T;
     }
-    if (s.startsWith("SELECT user_id, expires_at")) {
+    if (s.startsWith("SELECT user_id, platform, expires_at")) {
       const [hash] = this.args as string[];
       const c = this.db.links.get(hash!);
-      return (c ? { user_id: c.user_id, expires_at: c.expires_at, used_at: c.used_at } : null) as T;
+      return (c ? { user_id: c.user_id, platform: c.platform, expires_at: c.expires_at, used_at: c.used_at } : null) as T;
     }
     if (s.startsWith("SELECT")) {
       // getProfile: SELECT <14 cols> FROM profiles WHERE user_id = ?
@@ -52,6 +70,17 @@ class FakeStatement {
       return out as T;
     }
     return null;
+  }
+  async all<T>(): Promise<{ results: T[] }> {
+    const s = this.sql();
+    if (s.startsWith("SELECT platform, platform_user_id, username FROM platform_accounts")) {
+      const [uid] = this.args as string[];
+      const results = [...this.db.accounts.values()]
+        .filter((a) => a.user_id === uid)
+        .map((a) => ({ platform: a.platform, platform_user_id: a.platform_user_id, username: a.username }) as T);
+      return { results };
+    }
+    return { results: [] };
   }
   async run() {
     const s = this.sql();
@@ -86,8 +115,17 @@ class FakeStatement {
     }
     if (s.startsWith("UPDATE link_codes SET")) { const [ts, hash] = this.args as string[]; const c = this.db.links.get(hash!)!; c.used_at = ts; return {}; }
     if (s.startsWith("INSERT INTO link_codes")) {
-      const [hash, uid, ca, exp] = this.args as string[];
-      this.db.links.set(hash!, { user_id: uid, created_at: ca, expires_at: exp, used_at: null }); return {};
+      const [hash, uid, platform, ca, exp] = this.args as string[];
+      this.db.links.set(hash!, { user_id: uid, platform, created_at: ca, expires_at: exp, used_at: null }); return {};
+    }
+    if (s.startsWith("INSERT INTO support_tickets")) {
+      const [id, uid, platform, oldId, reason, chatId, newUser, newFirst, ts] = this.args as string[];
+      this.db.tickets.set(id!, { id, user_id: uid, platform, old_identifier: oldId, reason, chat_id: chatId, new_username: newUser, new_first_name: newFirst, status: "pending", created_at: ts }); return {};
+    }
+    if (s.startsWith("UPDATE support_tickets SET status")) {
+      const [, id] = this.args as string[];
+      const tk = this.db.tickets.get(id!)!;
+      tk.status = s.includes("'approved'") ? "approved" : "rejected"; return {};
     }
     if (s.startsWith("DELETE FROM flow_sessions WHERE user_id = ? AND platform")) {
       const [uid, platform] = this.args as string[]; this.db.flows.delete(`${uid}:${platform}`); return {};
@@ -125,6 +163,7 @@ class FakeDB {
   profiles = new Map<string, Row>();
   flows = new Map<string, string>();
   links = new Map<string, Row>();
+  tickets = new Map<string, Row>();
   processed = new Set<string>();
   prepare(sql: string) { return new FakeStatement(this, sql); }
   async batch(stmts: FakeStatement[]) { for (const s of stmts) await s.run(); return []; }
@@ -147,9 +186,14 @@ describe("profile fields", () => {
     const card = PROFILE_FIELDS.find((f) => f.key === "bank_card_number")!;
     expect(displayValue(card, "6037990000000000")).toBe("•••• 0000");
   });
-  it("profile summary lists all 14 Persian labels", () => {
-    const text = profileViewText(Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, null])));
-    for (const f of PROFILE_FIELDS) expect(text).toContain(f.labelFa);
+  it("profile summary: empty shows 0/14, filled lists fields with emoji", () => {
+    const empty = profileViewText(Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, null])));
+    expect(empty).toContain("0/14");
+    const filledProfile = Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, "x"]));
+    filledProfile.gender = "male"; filledProfile.education_level = "bachelor"; filledProfile.dormitory_residency = "dorm";
+    const full = profileViewText(filledProfile);
+    expect(full).toContain("14/14");
+    for (const f of PROFILE_FIELDS) { expect(full).toContain(f.labelFa); expect(full).toContain(f.emoji); }
   });
 });
 
@@ -177,21 +221,36 @@ describe("linking", () => {
   it("hash is stable and code is 6 chars from safe alphabet", async () => {
     expect(await hashCode("ABC123")).toBe(await hashCode("abc123"));
     const d = db();
-    const code = await createLinkCode(d, "u1");
+    const code = await createLinkCode(d, "u1", "telegram");
     expect(code).toMatch(/^[A-Z0-9]{6}$/);
   });
-  it("new account consumes code and binds to the person; single-use enforced", async () => {
+  it("cross-platform only: telegram code consumed in bale binds to the person; single-use enforced", async () => {
     const d = db();
     const person = await ensureUser(d, { platform: "telegram", platformUserId: "111" });
-    const code = await createLinkCode(d, person.id);
-    // New account (222) sends /link CODE
-    await ensureUser(d, { platform: "telegram", platformUserId: "222" }); // placeholder created by ensureUser first
-    const res = await consumeLinkCode(d, code, "telegram", "222", "new", "New", undefined);
-    expect(res?.targetUserId).toBe(person.id);
+    const code = await createLinkCode(d, person.id, "telegram");
+    // Same platform (telegram) is NOT self-serve — that's recovery territory.
+    await ensureUser(d, { platform: "telegram", platformUserId: "999" });
+    expect(await consumeLinkCode(d, code, "telegram", "999", undefined, undefined, undefined)).toEqual({ ok: false, error: "same_platform" });
+    // Bale account (222) sends /link CODE
+    await ensureUser(d, { platform: "bale", platformUserId: "222" }); // placeholder created by ensureUser first
+    const res = await consumeLinkCode(d, code, "bale", "222", "new", "New", undefined);
+    expect(res).toEqual({ ok: true, targetUserId: person.id });
     // single-use
-    expect(await consumeLinkCode(d, code, "telegram", "333", undefined, undefined, undefined)).toBeNull();
+    expect(await consumeLinkCode(d, code, "bale", "333", undefined, undefined, undefined)).toEqual({ ok: false, error: "invalid" });
     // wrong code
-    expect(await consumeLinkCode(d, "ZZZZZZ", "telegram", "444", undefined, undefined, undefined)).toBeNull();
+    expect(await consumeLinkCode(d, "ZZZZZZ", "bale", "444", undefined, undefined, undefined)).toEqual({ ok: false, error: "invalid" });
+  });
+  it("two-way: bale-generated code is consumed in telegram", async () => {
+    const d = db();
+    const person = await ensureUser(d, { platform: "bale", platformUserId: "777" });
+    const code = await createLinkCode(d, person.id, "bale");
+    await ensureUser(d, { platform: "telegram", platformUserId: "888" });
+    const res = await consumeLinkCode(d, code, "telegram", "888", undefined, undefined, undefined);
+    expect(res).toEqual({ ok: true, targetUserId: person.id });
+  });
+  it("advanced keyboard has link + recover + unlink + delete + back", () => {
+    const kb = advancedKeyboard()!;
+    expect(kb.flat().map((b) => b.callbackData)).toEqual(["la", "rec", "ua", "dd", "i"]);
   });
   it("unlink removes the account link but keeps user+profile", async () => {
     const d = db();
@@ -349,5 +408,39 @@ describe("edit-in-place rule (2026-12-10 UI/UX)", () => {
     } finally {
       globalThis.fetch = orig;
     }
+  });
+});
+
+describe("recovery tickets (owner-mediated, PLAN §3)", () => {
+  it("approve moves the link old uid -> new uid and drops the placeholder person", async () => {
+    const d = db();
+    const { findUserId } = await import("../src/db/users");
+    const { updateProfileField } = await import("../src/db/profile");
+    const oldPerson = await ensureUser(d, { platform: "telegram", platformUserId: "111" });
+    await updateProfileField(d, oldPerson.id, "first_name", "Sadra");
+    const newcomer = await ensureUser(d, { platform: "telegram", platformUserId: "222" }); // empty placeholder
+    const ticket = await createTicket(d, {
+      userId: newcomer.id, platform: "telegram", oldIdentifier: "111",
+      reason: "phone lost", chatId: "222", newUsername: "newname",
+    });
+    const res = await approveTicketMove(d, ticket.id, async () => findUserId(d, "telegram", "111"));
+    expect(res.ok).toBe(true);
+    expect(await findUserId(d, "telegram", "111")).toBeNull(); // old uid detached
+    expect(await findUserId(d, "telegram", "222")).toBe(oldPerson.id); // new uid now owns the person
+    expect((await getProfile(d, oldPerson.id)).first_name).toBe("Sadra"); // profile survived
+  });
+
+  it("reject keeps both accounts untouched; double-resolve is refused", async () => {
+    const d = db();
+    const { findUserId } = await import("../src/db/users");
+    const oldPerson = await ensureUser(d, { platform: "telegram", platformUserId: "111" });
+    const newcomer = await ensureUser(d, { platform: "telegram", platformUserId: "222" });
+    const ticket = await createTicket(d, {
+      userId: newcomer.id, platform: "telegram", oldIdentifier: "111", reason: "x", chatId: "222",
+    });
+    expect((await rejectTicket(d, ticket.id)).ok).toBe(true);
+    expect(await findUserId(d, "telegram", "111")).toBe(oldPerson.id);
+    expect((await rejectTicket(d, ticket.id)).ok).toBe(false); // already resolved
+    expect((await approveTicketMove(d, ticket.id, async () => oldPerson.id)).ok).toBe(false);
   });
 });

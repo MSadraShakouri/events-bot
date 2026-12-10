@@ -38,6 +38,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          BALE_BOT_TOKEN: ${{ secrets.BALE_BOT_TOKEN }}
+          BALE_WEBHOOK_SECRET: ${{ secrets.BALE_WEBHOOK_SECRET }}
         run: |
           printf '%s' "$TELEGRAM_BOT_TOKEN" | npx wrangler secret put TELEGRAM_BOT_TOKEN
           printf '%s' "$TELEGRAM_WEBHOOK_SECRET" | npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
@@ -48,3 +50,12 @@ jobs:
           curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
             -H 'Content-Type: application/json' \
             -d "{\"url\":\"${WORKER_URL}/webhook/telegram\",\"secret_token\":\"${TELEGRAM_WEBHOOK_SECRET}\",\"allowed_updates\":[\"message\",\"callback_query\"]}"
+          # Bale: secret travels in the URL path (Bale has no secret-token header).
+          if [ -n "$BALE_BOT_TOKEN" ]; then
+            printf '%s' "$BALE_BOT_TOKEN" | npx wrangler secret put BALE_BOT_TOKEN
+            printf '%s' "$BALE_WEBHOOK_SECRET" | npx wrangler secret put BALE_WEBHOOK_SECRET
+            curl -s -X POST "https://tapi.bale.ai/bot${BALE_BOT_TOKEN}/setWebhook" \
+              -H 'Content-Type: application/json' \
+              -d "{\"url\":\"${WORKER_URL}/webhook/bale/${BALE_WEBHOOK_SECRET}\"}"
+            curl -s "https://tapi.bale.ai/bot${BALE_BOT_TOKEN}/getWebhookInfo"
+          fi
