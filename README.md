@@ -94,6 +94,7 @@ MIT — see [LICENSE](./LICENSE).
 - **Still needed for CI deploys:** `CLOUDFLARE_API_TOKEN` — the MCP OAuth
   session cannot create API tokens (403 on `/user/tokens`), so create one
   in the Cloudflare dashboard (Workers template) and add it as a repo
-  secret. Until then the workflow runs tests only and warns.
+  secret. Until then CI runs tests and then fails at the wrangler
+  (migrations/deploy) step, as expected.
 - Next: send `/start` to @KhuEventsBot and verify a row appears in D1
   (`users` / `platform_accounts` / `processed_updates`).
