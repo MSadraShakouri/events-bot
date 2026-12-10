@@ -143,14 +143,14 @@ export interface FieldGroup {
 
 export const FIELD_GROUPS: FieldGroup[] = [
   {
-    title: "⭐ پایه",
+    title: "پایه",
     keys: ["first_name", "last_name", "student_number", "phone_number", "field_of_study", "education_level", "entry_year"],
   },
   {
-    title: "📋 مشخصات فردی",
+    title: "مشخصات فردی",
     keys: ["gender", "national_id", "date_of_birth", "father_name", "dormitory_residency"],
   },
-  { title: "💳 اضافی", keys: ["medical_info", "bank_card_number"] },
+  { title: "اضافی", keys: ["medical_info", "bank_card_number"] },
 ];
 
 /** All fields in importance order (fundamental first). */
@@ -183,6 +183,36 @@ export function profileSummary(profile: Record<string, string | null>): string {
     }
     out.push("");
   }
-  out.push("برای ویرایش «✏️ ویرایش اطلاعات» را بزن.");
   return out.join("\n").trimEnd();
+}
+
+/** Escape user data for rich HTML output. */
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
+ * Rich HTML for the info panel (Bot API 10.1 `sendRichMessage`): bold
+ * title, section headings, dividers between groups. Same content/order
+ * as {@link profileSummary} — plain text is the fallback everywhere.
+ */
+export function profileSummaryHtml(profile: Record<string, string | null>): string {
+  const out: string[] = ["<h3>👤 اطلاعات شخصی من</h3>"];
+  FIELD_GROUPS.forEach((group, gi) => {
+    if (gi > 0) out.push("<hr/>");
+    out.push(`<b>${escapeHtml(group.title)}</b>`);
+    for (const key of group.keys) {
+      const f = FIELD_BY_KEY.get(key);
+      if (!f) continue;
+      const raw = profile[f.key];
+      if (raw) {
+        let v = displayValue(f, raw);
+        if (v.length > 40) v = v.slice(0, 40) + "…";
+        out.push(`${f.emoji} ${escapeHtml(f.labelFa)}: ${escapeHtml(v)}`);
+      } else {
+        out.push(`❌ ${escapeHtml(f.labelFa)}`);
+      }
+    }
+  });
+  return out.join("\n");
 }

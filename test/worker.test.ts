@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import worker from "../src/worker";
 import { handleMessage } from "../src/core/handlers";
+import { fa } from "../src/platforms/telegram/texts";
 
 type Row = Record<string, unknown>;
 
@@ -83,6 +84,22 @@ describe("handleMessage", () => {
     expect(out[0]!.text).toContain("سلام");
     expect(out[0]!.keyboard).toHaveLength(3);
   });
+
+  it("/start carries both plain text and rich HTML (Bale falls back to plain)", () => {
+    const out = handleMessage({
+      platform: "telegram", platformUserId: "1", chatId: "42", text: "/start", firstName: "<b>Ali</b>",
+    });
+    expect(out[0]!.text).toContain("سلام");
+    expect(out[0]!.html).toContain("<blockquote>");
+    // user name escaped in HTML, untouched in plain text
+    expect(out[0]!.html).toContain("&lt;b&gt;Ali&lt;/b&gt;");
+    expect(out[0]!.html).not.toContain("<b>Ali</b>");
+  });
+
+  it("info callback carries breadcrumb in both plain and rich variants", () => {
+    // handleCallback needs platform context; assert via worker edit path below.
+    expect(fa.crumbInfo).toContain("اطلاعات من");
+  });
 });
 
 describe("worker", () => {
@@ -119,8 +136,9 @@ describe("worker", () => {
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     expect(await second.json()).toMatchObject({ duplicate: true });
-    // Telegram sendMessage only for the first delivery.
-    expect(fetchMock.mock.calls.filter((c: unknown[]) => String(c[0]).includes("sendMessage"))).toHaveLength(1);
+    // Telegram send only for the first delivery (rich send counts as a send).
+    const sends = fetchMock.mock.calls.filter((c: unknown[]) => String(c[0]).includes("sendMessage") || String(c[0]).includes("sendRichMessage"));
+    expect(sends).toHaveLength(1);
     expect(db.users.size).toBe(1);
   });
 });

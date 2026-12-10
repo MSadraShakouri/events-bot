@@ -49,9 +49,21 @@ export interface IncomingCallback {
   lastName?: string;
 }
 
+/** Button color (Bot API 9.4+ `style`): old clients just ignore it. */
+export type ButtonStyle = "danger" | "success" | "primary";
+
+export interface OutgoingButton {
+  label: string;
+  callbackData: string;
+  style?: ButtonStyle;
+}
+
 export interface OutgoingMessage {
   chatId: string;
+  /** Plain-text body — always present (Bale + old-client fallback). */
   text: string;
-  /** Inline keyboard as rows of { label, callbackData } — adapter renders per platform. */
-  keyboard?: Array<Array<{ label: string; callbackData: string }>>;
+  /** Rich HTML (Bot API 10.1) for Telegram — Bale uses `text` only. */
+  html?: string;
+  /** Inline keyboard as rows — adapter renders per platform. */
+  keyboard?: Array<Array<OutgoingButton>>;
 }

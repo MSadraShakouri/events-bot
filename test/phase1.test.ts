@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import worker from "../src/worker";
-import { handleMessage, handleCallback, profileViewText, fieldGridKeyboard, advancedKeyboard } from "../src/core/handlers";
+import { handleMessage, handleCallback, profileViewText, profileViewHtml, fieldGridKeyboard, advancedKeyboard } from "../src/core/handlers";
 import { PROFILE_FIELDS, displayValue } from "../src/core/profileFields";
 import { getProfile } from "../src/db/profile";
 import { getFlow, saveFlow, clearFlow } from "../src/db/flow";
@@ -8,6 +8,7 @@ import { createLinkCode, consumeLinkCode, unlinkAccount, deleteUserData, hashCod
 import { createTicket, approveTicketMove, rejectTicket } from "../src/db/tickets";
 import { ensureUser } from "../src/db/users";
 import { parseCallback } from "../src/platforms/telegram/texts";
+import { fa } from "../src/platforms/telegram/texts";
 
 type Row = Record<string, unknown>;
 
@@ -192,16 +193,19 @@ describe("profile fields", () => {
       expect(empty).toContain(`❌ ${f.labelFa}`);
       expect(empty).not.toContain(`${f.emoji} ${f.labelFa}`);
     }
-    // Groups still fundamental-first
-    expect(empty.indexOf("⭐ پایه")).toBeLessThan(empty.indexOf("📋 مشخصات فردی"));
-    expect(empty.indexOf("📋 مشخصات فردی")).toBeLessThan(empty.indexOf("💳 اضافی"));
+    // Groups still fundamental-first (no emoji on category titles)
+    expect(empty.indexOf("پایه")).toBeLessThan(empty.indexOf("مشخصات فردی"));
+    expect(empty.indexOf("مشخصات فردی")).toBeLessThan(empty.indexOf("اضافی"));
+    expect(empty).not.toContain("⭐ پایه");
+    expect(empty).not.toContain("📋 مشخصات فردی");
+    expect(empty).not.toContain("💳 اضافی");
 
     const filledProfile = Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, "x"]));
     filledProfile.gender = "male"; filledProfile.education_level = "bachelor"; filledProfile.dormitory_residency = "dorm";
     const full = profileViewText(filledProfile);
     expect(full).not.toContain("█");
     expect(full).not.toContain("14/14");
-    expect(full.indexOf("⭐ پایه")).toBeLessThan(full.indexOf("📋 مشخصات فردی"));
+    expect(full.indexOf("پایه")).toBeLessThan(full.indexOf("مشخصات فردی"));
     expect(full.indexOf("نام:")).toBeLessThan(full.indexOf("شماره کارت بانکی"));
     for (const f of PROFILE_FIELDS) {
       expect(full).toContain(`${f.emoji} ${f.labelFa}:`);
@@ -214,13 +218,63 @@ describe("profile fields", () => {
     partial.first_name = "Sadra";
     partial.phone_number = "09123456789";
     const text = profileViewText(partial);
-    expect(text).toContain("⭐ پایه");
+    expect(text).toContain("پایه");
     expect(text).toContain("🧍 نام: Sadra");
     expect(text).toContain("📱 شماره موبایل: 09123456789");
     expect(text).toContain("❌ شماره دانشجویی");
     expect(text).toContain("❌ شماره کارت بانکی");
-    expect(text).toContain("📋 مشخصات فردی");
-    expect(text).toContain("برای ویرایش «✏️ ویرایش اطلاعات» را بزن");
+    expect(text).toContain("مشخصات فردی");
+    // Hint line removed — the edit button sits directly under the list
+    expect(text).not.toContain("برای ویرایش");
+    expect(text).not.toContain("✏️ ویرایش اطلاعات را بزن");
+  });
+
+  it("rich HTML view: headings, bold groups, dividers; escapes user data", () => {
+    const partial: Record<string, string | null> = Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, null]));
+    partial.first_name = "Sadra";
+    partial.last_name = "Shakouri";
+    const html = profileViewHtml(partial);
+    expect(html).toContain("<h3>👤 اطلاعات شخصی من</h3>");
+    expect(html).toContain("<b>پایه</b>");
+    expect(html).toContain("<hr/>");
+    expect(html).toContain("🧍 نام: Sadra");
+    expect(html).toContain("❌ شماره دانشجویی");
+    // plain fallback still has the same content
+    expect(profileViewText(partial)).toContain("🧍 نام: Sadra");
+    // user-injected markup is neutralized
+    const evil: Record<string, string | null> = Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, null]));
+    evil.first_name = "<b>hax</b>";
+    expect(profileViewHtml(evil)).not.toContain("<b>hax</b>");
+    expect(profileViewHtml(evil)).toContain("&lt;b&gt;hax&lt;/b&gt;");
+  });
+
+  it("breadcrumbs: nested screens carry where-they-are line", () => {
+    const cq = { platform: "telegram" as const, platformUserId: "1", chatId: "42", callbackQueryId: "1", data: "i" };
+    const info = handleCallback(cq)[0]!;
+    expect(info.text).toContain(fa.crumbInfo);
+    expect(info.html).toContain(fa.crumbInfo);
+    const edit = handleCallback({ ...cq, data: "pe" })[0]!;
+    expect(edit.text).toContain(fa.crumbEdit);
+    expect(edit.html).toContain("<h3>✏️ ویرایش اطلاعات</h3>");
+    const adv = handleCallback({ ...cq, data: "adv" })[0]!;
+    expect(adv.text).toContain(fa.crumbAdvanced);
+    expect(adv.html).toContain("<blockquote>");
+    const menu = handleCallback({ ...cq, data: "m" })[0]!;
+    expect(menu.html).toContain("<h3>🏠 منوی اصلی</h3>");
+  });
+
+  it("danger buttons declare style; safe buttons stay plain", () => {
+    const kb = advancedKeyboard()!;
+    const del = kb.flat().find((b) => b.callbackData === "dd")!;
+    expect(del.style).toBe("danger");
+    const link = kb.flat().find((b) => b.callbackData === "la")!;
+    expect(link.style).toBeUndefined();
+    // confirm screens: destructive confirm styled, cancel plain
+    const delConfirm = handleCallback({ platform: "telegram" as const, platformUserId: "1", chatId: "42", callbackQueryId: "1", data: "dd" })[0]!;
+    const yes = delConfirm.keyboard!.flat().find((b) => b.callbackData === "cd")!;
+    expect(yes.style).toBe("danger");
+    const cancel = delConfirm.keyboard!.flat().find((b) => b.callbackData === "adv")!;
+    expect(cancel.style).toBeUndefined();
   });
 
   it("main menu is a proper screen, not a bare label", () => {
@@ -445,12 +499,13 @@ describe("edit-in-place rule (2026-12-10 UI/UX)", () => {
       expect(res.status).toBe(200);
       expect(methods).toContain("editMessageText");
       expect(methods).not.toContain("sendMessage");
+      expect(methods).not.toContain("sendRichMessage");
     } finally {
       globalThis.fetch = orig;
     }
   });
 
-  it("user message still gets a fresh sendMessage reply", async () => {
+  it("user message still gets a fresh send reply", async () => {
     const d = db();
     const methods: string[] = [];
     const fetchMock = async (url: string) => {
@@ -467,7 +522,7 @@ describe("edit-in-place rule (2026-12-10 UI/UX)", () => {
         body: JSON.stringify({ update_id: 2002, message: { message_id: 1, chat: { id: 42 }, from: { id: 42 }, text: "/start" } }),
       }), env);
       expect(res.status).toBe(200);
-      expect(methods).toContain("sendMessage");
+      expect(methods).toContain("sendRichMessage");
       expect(methods).not.toContain("editMessageText");
     } finally {
       globalThis.fetch = orig;

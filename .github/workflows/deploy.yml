@@ -50,6 +50,10 @@ jobs:
           curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
             -H 'Content-Type: application/json' \
             -d "{\"url\":\"${WORKER_URL}/webhook/telegram\",\"secret_token\":\"${TELEGRAM_WEBHOOK_SECRET}\",\"allowed_updates\":[\"message\",\"callback_query\"]}"
+          # Commands menu button (≤5, every one also reachable by buttons).
+          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setMyCommands" \
+            -H 'Content-Type: application/json' \
+            -d '{"commands":[{"command":"start","description":"منوی اصلی"},{"command":"profile","description":"اطلاعات شخصی من"},{"command":"linkme","description":"کد اتصال تلگرام و بله"},{"command":"recover","description":"بازیابی حساب"},{"command":"help","description":"راهنما"}]}'
           # Bale: secret travels in the URL path (Bale has no secret-token header).
           if [ -n "$BALE_BOT_TOKEN" ]; then
             printf '%s' "$BALE_BOT_TOKEN" | npx wrangler secret put BALE_BOT_TOKEN

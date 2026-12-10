@@ -20,6 +20,7 @@ export class BaleClient {
   }
 
   async sendMessage(msg: OutgoingMessage): Promise<void> {
+    // Bale has no Rich Messages — `html` is Telegram-only, always use text.
     await this.call("sendMessage", {
       chat_id: msg.chatId,
       text: msg.text,
@@ -29,7 +30,8 @@ export class BaleClient {
     });
   }
 
-  async editMessageText(chatId: string, messageId: string, text: string, keyboard?: OutgoingMessage["keyboard"]): Promise<void> {
+  async editMessageText(chatId: string, messageId: string, text: string, keyboard?: OutgoingMessage["keyboard"], _html?: string): Promise<void> {
+    void _html; // Telegram-only rich variant — Bale edits with plain text.
     const inline = keyboard?.map((row) => row.map((b) => ({ text: b.label, callback_data: b.callbackData }))) ?? [];
     await this.call("editMessageText", {
       chat_id: chatId,

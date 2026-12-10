@@ -6,7 +6,7 @@ import { createLinkCode, consumeLinkCode, unlinkAccount, deleteUserData } from "
 import { createTicket, getTicket, approveTicketMove, rejectTicket } from "./db/tickets";
 import { TelegramClient, mainMenuKeyboard, type BotClient, type TelegramUpdate } from "./platforms/telegram/client";
 import { BaleClient } from "./platforms/bale/client";
-import { handleCallback, handleMessage, profileViewText, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, FLOW_PROFILE, FLOW_RECOVERY } from "./core/handlers";
+import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, FLOW_PROFILE, FLOW_RECOVERY } from "./core/handlers";
 import { FIELD_BY_KEY, displayValue } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
 import { PLATFORM_LABEL_FA, otherPlatform, type Platform } from "./core/types";
@@ -32,11 +32,11 @@ async function editOrSend(
   client: BotClient,
   chatId: string,
   messageId: string | undefined,
-  out: Pick<OutgoingMessage, "text" | "keyboard">,
+  out: Pick<OutgoingMessage, "text" | "keyboard" | "html">,
 ): Promise<void> {
   if (messageId !== undefined) {
     try {
-      await client.editMessageText(chatId, messageId, out.text, out.keyboard);
+      await client.editMessageText(chatId, messageId, out.text, out.keyboard, out.html);
       return;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -44,14 +44,20 @@ async function editOrSend(
       console.error("editMessageText failed, falling back to sendMessage", err);
     }
   }
-  await client.sendMessage({ chatId, text: out.text, keyboard: out.keyboard });
+  await client.sendMessage({ chatId, text: out.text, keyboard: out.keyboard, html: out.html });
 }
 
 /** Single panel: profile text + its keyboard in ONE message (never two). */
 async function profilePanel(env: Env, chatId: string, userId: string, prefix?: string): Promise<OutgoingMessage> {
   const profile = await getProfile(env.DB, userId);
-  const body = profileViewText(profile);
-  return { chatId, text: prefix ? `${prefix}\n\n${body}` : body, keyboard: profileMenuKeyboard() };
+  const body = fa.crumbLine(fa.crumbInfo, profileViewText(profile));
+  const htmlBody = fa.crumbLineHtml(fa.crumbInfo, profileViewHtml(profile));
+  return {
+    chatId,
+    text: prefix ? `${prefix}\n\n${body}` : body,
+    html: prefix ? `${prefix}\n\n${htmlBody}` : htmlBody,
+    keyboard: profileMenuKeyboard(),
+  };
 }
 
 async function advancedPanelText(env: Env, userId: string): Promise<string> {
@@ -60,19 +66,40 @@ async function advancedPanelText(env: Env, userId: string): Promise<string> {
     const acc = linked.find((a) => a.platform === p);
     return acc ? `✅ ${PLATFORM_LABEL_FA[p]}${acc.username ? ` @${acc.username}` : ""}` : `❌ ${PLATFORM_LABEL_FA[p]}`;
   };
-  return `${fa.advancedHint}\n\nحساب‌های متصل شما:\n${line("telegram")}\n${line("bale")}`;
+  return `${fa.crumbLine(fa.crumbAdvanced, fa.advancedHint)}\n\nحساب‌های متصل شما:\n${line("telegram")}\n${line("bale")}`;
+}
+
+async function advancedPanelHtml(env: Env, userId: string): Promise<string> {
+  const linked = await getLinkedAccounts(env.DB, userId);
+  const line = (p: Platform) => {
+    const acc = linked.find((a) => a.platform === p);
+    return acc ? `✅ ${PLATFORM_LABEL_FA[p]}${acc.username ? ` @${acc.username}` : ""}` : `❌ ${PLATFORM_LABEL_FA[p]}`;
+  };
+  return `${fa.crumbLineHtml(fa.crumbAdvanced, fa.advancedHtml)}\n\nحساب‌های متصل شما:\n${line("telegram")}\n${line("bale")}`;
 }
 
 async function advancedPanel(env: Env, chatId: string, userId: string, prefix?: string): Promise<OutgoingMessage> {
   const body = await advancedPanelText(env, userId);
-  return { chatId, text: prefix ? `${prefix}\n\n${body}` : body, keyboard: advancedKeyboard() };
+  const htmlBody = await advancedPanelHtml(env, userId);
+  return {
+    chatId,
+    text: prefix ? `${prefix}\n\n${body}` : body,
+    html: prefix ? `${prefix}\n\n${htmlBody}` : htmlBody,
+    keyboard: advancedKeyboard(),
+  };
 }
 
 /** Issue a cross-platform link code for the OTHER platform (two-way). */
 async function startLink(env: Env, chatId: string, userId: string, platform: Platform): Promise<OutgoingMessage> {
   const other = PLATFORM_LABEL_FA[otherPlatform(platform)];
   const code = await createLinkCode(env.DB, userId, platform);
-  return { chatId, text: `${fa.linkCodeHint(other)}\n\n${fa.linkCode(code, other)}`, keyboard: advancedKeyboard() };
+  const text = `${fa.linkCodeHint(other)}\n\n${fa.linkCode(code, other)}`;
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbAdvanced, text),
+    html: fa.crumbLineHtml(fa.crumbAdvanced, text),
+    keyboard: advancedKeyboard(),
+  };
 }
 
 /** DM the owner (Telegram that we know; Bale if the owner is linked there too). */
@@ -84,8 +111,8 @@ async function notifyOwner(env: Env, ticket: { id: string; platform: string; old
     ticket.reason,
   );
   const keyboard = [[
-    { label: fa.approveTicket, callbackData: `ra:${ticket.id}` },
-    { label: fa.rejectTicket, callbackData: `rr:${ticket.id}` },
+    { label: fa.approveTicket, callbackData: `ra:${ticket.id}`, style: "success" as const },
+    { label: fa.rejectTicket, callbackData: `rr:${ticket.id}`, style: "danger" as const },
   ]];
   try {
     if (env.OWNER_TELEGRAM_ID) {
@@ -197,6 +224,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         const stored = field.normalize ? field.normalize(value) : value;
         await updateProfileField(env.DB, userId, field.key, stored);
         await clearFlow(env.DB, userId, platform);
+        void fa.toastSaved; // text-save is a user message, panel already confirms; toast is for button saves
         await client.sendMessage(await profilePanel(env, incoming.chatId, userId, fa.saved(field.labelFa, displayValue(field, stored))));
         return;
       }
@@ -255,7 +283,11 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     // Edit grid needs the live profile for ✅/❌ statuses (handlers.ts is DB-free).
     if (parsed.kind === "editProfile") {
       const profile = await getProfile(env.DB, userId);
-      await editOrSend(client, chatId, messageId, { text: fa.chooseField, keyboard: fieldGridKeyboard(profile) });
+      await editOrSend(client, chatId, messageId, {
+        text: fa.crumbLine(fa.crumbEdit, fa.chooseField),
+        html: fa.crumbLineHtml(fa.crumbEdit, fa.chooseFieldHtml),
+        keyboard: fieldGridKeyboard(profile),
+      });
       return;
     }
 
@@ -275,6 +307,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const field = FIELD_BY_KEY.get(parsed.key);
       if (field?.options?.some((o) => o.value === parsed.value)) {
         await updateProfileField(env.DB, userId, parsed.key, parsed.value);
+        await client.answerCallbackQuery(cq.id, fa.toastSaved);
         await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId, fa.saved(field.labelFa, displayValue(field, parsed.value))));
         return;
       }
@@ -314,6 +347,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         : await rejectTicket(env.DB, ticket.id);
       await editOrSend(client, chatId, messageId, {
         text: result.ok ? (parsed.decision === "approve" ? fa.ticketApprovedOwner : fa.ticketRejectedOwner) : fa.ticketFail(result.ok ? "" : result.error),
+        html: result.ok ? (parsed.decision === "approve" ? fa.ticketApprovedOwner : fa.ticketRejectedOwner) : fa.ticketFail(result.ok ? "" : result.error),
         keyboard: advancedKeyboard(),
       });
       // Report the outcome to the requester on THEIR platform.
@@ -334,7 +368,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "confirmDelete") {
       await deleteUserData(env.DB, userId);
-      await editOrSend(client, chatId, messageId, { text: fa.deleted, keyboard: mainMenuKeyboard() });
+      await editOrSend(client, chatId, messageId, { text: fa.deleted, html: fa.deleted, keyboard: mainMenuKeyboard() });
       return;
     }
     if (parsed.kind === "info") {
@@ -343,7 +377,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
 
     for (const out of handleCallback(incoming)) {
-      await editOrSend(client, chatId, messageId, { text: out.text, keyboard: out.keyboard });
+      await editOrSend(client, chatId, messageId, { text: out.text, keyboard: out.keyboard, html: out.html });
     }
   }
 }
