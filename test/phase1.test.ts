@@ -24,11 +24,6 @@ class FakeStatement {
       if (!acc) return null;
       return { user_id: acc.user_id, created_at: "t", updated_at: "t" } as T;
     }
-    if (s.startsWith("SELECT first_name") || s.startsWith("SELECT first_name,")) {
-      const [uid] = this.args as string[];
-      const p = this.db.profiles.get(uid!);
-      return (p ? { first_name: p.first_name ?? null } : null) as T;
-    }
     if (s.startsWith("SELECT id, user_id, platform, old_identifier")) {
       const [id] = this.args as string[];
       const tk = this.db.tickets.get(id!);
@@ -442,5 +437,70 @@ describe("recovery tickets (owner-mediated, PLAN §3)", () => {
     expect(await findUserId(d, "telegram", "111")).toBe(oldPerson.id);
     expect((await rejectTicket(d, ticket.id)).ok).toBe(false); // already resolved
     expect((await approveTicketMove(d, ticket.id, async () => oldPerson.id)).ok).toBe(false);
+  });
+});
+
+describe("regression: /link after /start must not say invalid (2026-12-10)", () => {
+  it("existing placeholder account can consume a cross-platform code (merge + drop)", async () => {
+    const d = db();
+    const { findUserId } = await import("../src/db/users");
+    const { updateProfileField } = await import("../src/db/profile");
+    // Person created on Telegram with a filled field
+    const person = await ensureUser(d, { platform: "telegram", platformUserId: "111" });
+    await updateProfileField(d, person.id, "first_name", "Sadra");
+    const code = await createLinkCode(d, person.id, "telegram");
+    // Bale account already did /start (placeholder exists) and filled phone
+    const placeholder = await ensureUser(d, { platform: "bale", platformUserId: "222" });
+    await updateProfileField(d, placeholder.id, "phone_number", "09123456789");
+    const res = await consumeLinkCode(d, code, "bale", "222", "baleuser", "Sadra", undefined);
+    expect(res).toEqual({ ok: true, targetUserId: person.id });
+    expect(await findUserId(d, "bale", "222")).toBe(person.id);
+    const merged = await getProfile(d, person.id);
+    expect(merged.first_name).toBe("Sadra"); // target kept
+    expect(merged.phone_number).toBe("09123456789"); // placeholder merged in
+  });
+
+  it("already-linked same person returns already_linked, not invalid", async () => {
+    const d = db();
+    const person = await ensureUser(d, { platform: "bale", platformUserId: "777" });
+    const tg = await ensureUser(d, { platform: "telegram", platformUserId: "888" });
+    // Link them once
+    const code1 = await createLinkCode(d, person.id, "bale");
+    expect((await consumeLinkCode(d, code1, "telegram", "888", undefined, undefined, undefined)).ok).toBe(true);
+    void tg;
+    // A fresh bale code for the same person, consumed again on telegram
+    const code2 = await createLinkCode(d, person.id, "bale");
+    expect(await consumeLinkCode(d, code2, "telegram", "888", undefined, undefined, undefined)).toEqual({ ok: false, error: "already_linked" });
+  });
+
+  it("worker: /link CODE from an existing (/start-ed) account links instead of invalid", async () => {
+    const d = db();
+    const { findUserId } = await import("../src/db/users");
+    const person = await ensureUser(d, { platform: "telegram", platformUserId: "111" });
+    const code = await createLinkCode(d, person.id, "telegram");
+    const texts: string[] = [];
+    const fetchMock = async (url: string, init?: RequestInit) => {
+      const body = JSON.parse(init?.body as string);
+      if (body?.text) texts.push(body.text);
+      return new Response(JSON.stringify({ ok: true }));
+    };
+    const orig = globalThis.fetch;
+    globalThis.fetch = fetchMock as never;
+    const env = { DB: d, TELEGRAM_BOT_TOKEN: "tok", TELEGRAM_WEBHOOK_SECRET: "s3cret", BALE_BOT_TOKEN: "btok", BALE_WEBHOOK_SECRET: "bsec" } as never;
+    try {
+      // Bale user does /start first (creates placeholder)
+      await worker.fetch(new Request("https://x/webhook/bale/bsec", {
+        method: "POST", body: JSON.stringify({ update_id: 1, message: { message_id: 1, chat: { id: 222 }, from: { id: 222 }, text: "/start" } }),
+      }), env);
+      // Then /link CODE — must link, not "invalid"
+      const res = await worker.fetch(new Request("https://x/webhook/bale/bsec", {
+        method: "POST", body: JSON.stringify({ update_id: 2, message: { message_id: 2, chat: { id: 222 }, from: { id: 222 }, text: `/link ${code}` } }),
+      }), env);
+      expect(res.status).toBe(200);
+      expect(texts.join("\n")).toContain("با موفقیت");
+      expect(await findUserId(d, "bale", "222")).toBe(person.id);
+    } finally {
+      globalThis.fetch = orig;
+    }
   });
 });

@@ -1,4 +1,5 @@
 import { newId } from "./users";
+import { getProfile } from "./profile";
 
 /**
  * One-time cross-platform linking codes (PLAN §3): Telegram <-> Bale.
@@ -10,7 +11,7 @@ import { newId } from "./users";
  */
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/l
-const CODE_TTL_MS = 10 * 60 * 1000;
+const CODE_TTL_MS = 30 * 60 * 1000; // 30 min: enough time to copy between apps
 
 export function generateCode(): string {
   const bytes = new Uint8Array(6);
@@ -35,14 +36,17 @@ export async function createLinkCode(db: D1Database, userId: string, platform: s
 
 export type ConsumeResult =
   | { ok: true; targetUserId: string }
-  | { ok: false; error: "invalid" | "same_platform" | "placeholder_has_data" };
+  | { ok: false; error: "invalid" | "same_platform" | "already_linked" };
 
 /**
  * Bind a (new) platform account to the person who generated the code.
  * If the new account had just created a placeholder user, that empty
  * placeholder is removed so the person keeps a single internal record.
- * The person's previous account on the same platform is replaced
- * (one Telegram account per person, PLAN §3).
+ * If the consuming account had created its own placeholder person via an
+ * earlier /start, that placeholder is merged (non-empty fields copied
+ * into empty target fields) and removed, so the person keeps a single
+ * internal record. The target's previous account on the same platform
+ * is replaced (one account per platform per person, PLAN §3).
  */
 export async function consumeLinkCode(
   db: D1Database,
@@ -74,28 +78,36 @@ export async function consumeLinkCode(
     .bind(platform, platformUserId)
     .first<{ user_id: string }>();
 
+  // Already the same person (e.g. reverse-direction test after a
+  // successful link): not an error, just nothing to do.
+  if (current && current.user_id === targetUserId) {
+    return { ok: false, error: "already_linked" };
+  }
+
   const stmts = [
     db.prepare(`UPDATE link_codes SET used_at = ? WHERE code_hash = ?`).bind(ts, hash),
     db.prepare(`DELETE FROM platform_accounts WHERE user_id = ? AND platform = ?`).bind(targetUserId, platform),
   ];
-  if (current && current.user_id !== targetUserId) {
-    const placeholderProfile = await db
-      .prepare(`SELECT first_name FROM profiles WHERE user_id = ?`)
-      .bind(current.user_id)
-      .first<Record<string, string | null>>();
-    const isEmpty = !placeholderProfile || Object.values(placeholderProfile).every((v) => !v);
-    if (isEmpty) {
-      stmts.push(
-        db.prepare(`DELETE FROM flow_sessions WHERE user_id = ?`).bind(current.user_id),
-        db.prepare(`DELETE FROM platform_accounts WHERE user_id = ?`).bind(current.user_id),
-        db.prepare(`DELETE FROM profiles WHERE user_id = ?`).bind(current.user_id),
-        db.prepare(`DELETE FROM users WHERE id = ?`).bind(current.user_id),
-      );
-    } else {
-      // Placeholder already has data — do not merge silently; per PLAN §3 a
-      // person has one record, so refuse rather than lose data.
-      return { ok: false, error: "placeholder_has_data" };
+  if (current) {
+    // Placeholder (this account's own pre-link person, created by an earlier
+    // /start) may already hold profile data if the user filled fields on
+    // both platforms before linking. Merge, don't lose it: copy every
+    // non-empty placeholder field into the target where target is empty.
+    const [targetProfile, placeholderProfile] = await Promise.all([
+      getProfile(db, targetUserId),
+      getProfile(db, current.user_id),
+    ]);
+    for (const [key, value] of Object.entries(placeholderProfile)) {
+      if (value && !targetProfile[key]) {
+        stmts.push(db.prepare(`UPDATE profiles SET ${key} = ?, updated_at = ? WHERE user_id = ?`).bind(value, ts, targetUserId));
+      }
     }
+    stmts.push(
+      db.prepare(`DELETE FROM flow_sessions WHERE user_id = ?`).bind(current.user_id),
+      db.prepare(`DELETE FROM platform_accounts WHERE user_id = ?`).bind(current.user_id),
+      db.prepare(`DELETE FROM profiles WHERE user_id = ?`).bind(current.user_id),
+      db.prepare(`DELETE FROM users WHERE id = ?`).bind(current.user_id),
+    );
   }
   stmts.push(
     db.prepare(

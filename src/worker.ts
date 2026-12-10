@@ -124,16 +124,15 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     // /link CODE and /start CODE (cross-platform) — before ensureUser's placeholder can swallow it.
     const linkMatch = text.match(/^\/(?:link|start)\s+([A-Za-z0-9]{6,10})$/i);
     if (linkMatch) {
-      const existing = await findUserId(env.DB, platform, incoming.platformUserId);
-      if (existing) {
-        await client.sendMessage({ chatId: incoming.chatId, text: fa.linkInvalid });
-        return;
-      }
+      // NOTE: do NOT pre-check "account already exists" here. Sending /start
+      // before /link creates a placeholder person, and that must still be
+      // linkable (merged + removed by consumeLinkCode). The old pre-check
+      // returned linkInvalid for every such user — that was the bug.
       const res = await consumeLinkCode(env.DB, linkMatch[1]!, platform, incoming.platformUserId, incoming.username, incoming.firstName, incoming.lastName);
       await client.sendMessage({
         chatId: incoming.chatId,
-        text: res.ok ? fa.linked : res.error === "same_platform" ? fa.linkSamePlatform : res.error === "placeholder_has_data" ? fa.linkPlaceholderData : fa.linkInvalid,
-        keyboard: res.ok ? mainMenuKeyboard() : undefined,
+        text: res.ok ? fa.linked : res.error === "same_platform" ? fa.linkSamePlatform : res.error === "already_linked" ? fa.alreadyLinked : fa.linkInvalid,
+        keyboard: res.ok || res.error === "already_linked" ? mainMenuKeyboard() : undefined,
       });
       return;
     }
