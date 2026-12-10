@@ -46,13 +46,18 @@ npm run typecheck && npm test
 
 ## Deploy (one-time setup, needs you)
 
-1. **Create the D1 database** (Cloudflare dashboard → Workers & Pages → D1 →
-   Create, name `events-bot-db`) and put its id in `wrangler.jsonc`
-   (`database_id`, replacing `REPLACE_WITH_D1_DATABASE_ID`). Commit that.
+1. ~~**Create the D1 database**~~ ✅ done via Cloudflare MCP:
+   `events-bot-db` (`e6887855-4b29-4498-8cf7-39fb0e328d2e`, WEUR),
+   schema from `migrations/0001_init.sql` applied, id in `wrangler.jsonc`.
 2. **GitHub repo secrets** (Settings → Secrets → Actions):
-   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
+   (`a8225aa519be466a8154ce55eced4e79`, already set),
    `TELEGRAM_BOT_TOKEN` (from @BotFather for @KhuEventsBot — never commit it),
-   `TELEGRAM_WEBHOOK_SECRET` (any long random string you invent).
+   `TELEGRAM_WEBHOOK_SECRET` (already set, generated random).
+   > The Cloudflare MCP session is OAuth and **cannot create API tokens**
+   > (`/user/tokens` → 403, "No OAuth scope covers this endpoint"), so
+   > `CLOUDFLARE_API_TOKEN` must be created once in the dashboard
+   > (Workers template: Edit Cloudflare Workers + D1 Edit).
 3. **Push to `main`** — Actions run tests, apply D1 migrations, deploy the
    Worker, set `TELEGRAM_BOT_TOKEN`/`TELEGRAM_WEBHOOK_SECRET` as Worker
    secrets, and call `setWebhook` with the secret token header.
