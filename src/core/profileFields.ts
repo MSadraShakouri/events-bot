@@ -130,29 +130,81 @@ export function displayValue(field: ProfileField, value: string | null | undefin
   return value;
 }
 
-/** Progress bar for labelFa completion, 10 cells. */
-export function progressBar(filled: number, total: number): string {
-  const cells = 10;
-  const on = Math.round((filled / total) * cells);
-  return "█".repeat(on) + "⬜".repeat(cells - on);
+/**
+ * Importance groups — fundamental first. Most registration forms only need
+ * the "پایه" group; personal details come next; medical/bank card are
+ * only asked when a form actually needs them. Both the info panel and the
+ * edit grid follow this order (fundamental higher).
+ */
+export interface FieldGroup {
+  title: string;
+  keys: string[];
 }
 
+export const FIELD_GROUPS: FieldGroup[] = [
+  {
+    title: "⭐ پایه",
+    keys: ["first_name", "last_name", "student_number", "phone_number", "field_of_study", "education_level", "entry_year"],
+  },
+  {
+    title: "📋 مشخصات فردی",
+    keys: ["gender", "national_id", "date_of_birth", "father_name", "dormitory_residency"],
+  },
+  { title: "💳 اضافی", keys: ["medical_info", "bank_card_number"] },
+];
+
+/** All fields in importance order (fundamental first). */
+export const ORDERED_FIELDS: ProfileField[] = FIELD_GROUPS.flatMap((g) =>
+  g.keys.map((k) => FIELD_BY_KEY.get(k)).filter((f): f is ProfileField => Boolean(f)),
+);
+
 /**
- * Compact info panel (not a 14-line dump): header + progress, then ONLY the
- * filled fields with their emojis; empties collapse to a single count line.
+ * Info panel: grouped by importance, fundamental first. Only filled fields
+ * are listed (one emoji per field); an empty group collapses to one line
+ * instead of a dump of empty rows. No progress bar / counter chrome.
  */
 export function profileSummary(profile: Record<string, string | null>): string {
-  const filled = PROFILE_FIELDS.filter((f) => profile[f.key]);
-  const empty = PROFILE_FIELDS.length - filled.length;
-  const head = `👤 اطلاعات من\n━━━━━━━━━━\n✅ ${filled.length}/${PROFILE_FIELDS.length} تکمیل  ${progressBar(filled.length, PROFILE_FIELDS.length)}`;
-  if (filled.length === 0) {
-    return `${head}\n\nهنوز چیزی ثبت نشده.\nبرای شروع، «✏️ ویرایش اطلاعات» را بزن.`;
+  const fundamental = FIELD_GROUPS[0]!.keys;
+  const missingFundamental = fundamental
+    .map((k) => FIELD_BY_KEY.get(k))
+    .filter((f): f is ProfileField => f !== undefined && !profile[f.key])
+    .map((f) => (f as ProfileField).labelFa);
+
+  const anyFilled = PROFILE_FIELDS.some((f) => profile[f.key]);
+  if (!anyFilled) {
+    return [
+      "👤 اطلاعات شخصی من",
+      "",
+      "هنوز چیزی ثبت نشده.",
+      "",
+      "اول پایه را کامل کن — برای بیشتر ثبت‌نام‌ها همین‌ها لازم است:",
+      "⭐ نام، شماره دانشجویی و شماره موبایل",
+      "",
+      "برای شروع «✏️ ویرایش اطلاعات» را بزن.",
+    ].join("\n");
   }
-  const lines = filled.map((f) => {
-    let v = displayValue(f, profile[f.key] ?? null);
-    if (v.length > 40) v = v.slice(0, 40) + "…";
-    return `${f.emoji} ${f.labelFa}: ${v}`;
-  });
-  const tail = empty > 0 ? `\n\n⬜ ${empty} مورد خالی` : `\n\n🎉 همه موارد کامل است!`;
-  return `${head}\n\n${lines.join("\n")}${tail}`;
+
+  const out: string[] = ["👤 اطلاعات شخصی من", ""];
+  for (const group of FIELD_GROUPS) {
+    const filled = group.keys
+      .map((k) => FIELD_BY_KEY.get(k))
+      .filter((f): f is ProfileField => f !== undefined && Boolean(profile[f.key])) as ProfileField[];
+    out.push(group.title);
+    if (filled.length === 0) {
+      out.push("— ثبت نشده");
+    } else {
+      for (const f of filled) {
+        let v = displayValue(f!, profile[f.key] ?? null);
+        if (v.length > 40) v = v.slice(0, 40) + "…";
+        out.push(`${f!.emoji} ${f!.labelFa}: ${v}`);
+      }
+    }
+    out.push("");
+  }
+  out.push(
+    missingFundamental.length > 0
+      ? `⚠️ پایه ناقص است: ${missingFundamental.join("، ")}`
+      : "✅ پایه کامل است.",
+  );
+  return out.join("\n").trimEnd();
 }

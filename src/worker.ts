@@ -58,7 +58,7 @@ async function advancedPanelText(env: Env, userId: string): Promise<string> {
   const linked = await getLinkedAccounts(env.DB, userId);
   const line = (p: Platform) => {
     const acc = linked.find((a) => a.platform === p);
-    return acc ? `✅ ${PLATFORM_LABEL_FA[p]}${acc.username ? ` @${acc.username}` : ""}` : `⬜ ${PLATFORM_LABEL_FA[p]}`;
+    return acc ? `✅ ${PLATFORM_LABEL_FA[p]}${acc.username ? ` @${acc.username}` : ""}` : `❌ ${PLATFORM_LABEL_FA[p]}`;
   };
   return `${fa.advancedHint}\n\nحساب‌های متصل شما:\n${line("telegram")}\n${line("bale")}`;
 }
@@ -252,7 +252,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     const userId = user.id;
     const parsed = parseCallback(incoming.data);
 
-    // Edit grid needs the live profile for ✅/⬜ statuses (handlers.ts is DB-free).
+    // Edit grid needs the live profile for ✅/❌ statuses (handlers.ts is DB-free).
     if (parsed.kind === "editProfile") {
       const profile = await getProfile(env.DB, userId);
       await editOrSend(client, chatId, messageId, { text: fa.chooseField, keyboard: fieldGridKeyboard(profile) });

@@ -181,14 +181,51 @@ describe("profile fields", () => {
     const card = PROFILE_FIELDS.find((f) => f.key === "bank_card_number")!;
     expect(displayValue(card, "6037990000000000")).toBe("•••• 0000");
   });
-  it("profile summary: empty shows 0/14, filled lists fields with emoji", () => {
+  it("profile summary: no progress bar, grouped, fundamental first", () => {
     const empty = profileViewText(Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, null])));
-    expect(empty).toContain("0/14");
+    expect(empty).toContain("👤 اطلاعات شخصی من");
+    expect(empty).toContain("هنوز چیزی ثبت نشده");
+    expect(empty).not.toContain("█");
+    expect(empty).not.toContain("⬜");
+    expect(empty).not.toContain("0/14");
+
     const filledProfile = Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, "x"]));
     filledProfile.gender = "male"; filledProfile.education_level = "bachelor"; filledProfile.dormitory_residency = "dorm";
     const full = profileViewText(filledProfile);
-    expect(full).toContain("14/14");
+    expect(full).not.toContain("█");
+    expect(full).not.toContain("⬜");
+    expect(full).not.toContain("14/14");
+    expect(full).not.toContain("━━");
+    // Group headings, fundamental first
+    expect(full.indexOf("⭐ پایه")).toBeLessThan(full.indexOf("📋 مشخصات فردی"));
+    expect(full.indexOf("📋 مشخصات فردی")).toBeLessThan(full.indexOf("💳 اضافی"));
+    // Fundamental fields render before extra ones (bank card last group)
+    expect(full.indexOf("نام:")).toBeLessThan(full.indexOf("شماره کارت بانکی"));
+    expect(full.indexOf("شماره دانشجویی")).toBeLessThan(full.indexOf("اطلاعات پزشکی"));
     for (const f of PROFILE_FIELDS) { expect(full).toContain(f.labelFa); expect(full).toContain(f.emoji); }
+    expect(full).toContain("✅ پایه کامل است");
+  });
+
+  it("profile summary: partial profile lists missing fundamentals, empty group collapses", () => {
+    const partial: Record<string, string | null> = Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, null]));
+    partial.first_name = "Sadra";
+    const text = profileViewText(partial);
+    expect(text).toContain("⭐ پایه");
+    expect(text).toContain("🧍 نام: Sadra");
+    expect(text).toContain("📋 مشخصات فردی");
+    expect(text).toContain("— ثبت نشده");
+    expect(text).toContain("⚠️ پایه ناقص است");
+    expect(text).toContain("شماره دانشجویی");
+    // Only the one filled field is listed line-by-line — no 14-line dump
+    expect(text.split("\n").filter((l) => l.includes(": x"))).toHaveLength(0);
+  });
+
+  it("main menu is a proper screen, not a bare label", () => {
+    const cq = { platform: "telegram" as const, platformUserId: "1", chatId: "42", callbackQueryId: "1", data: "m" };
+    const out = handleCallback(cq)[0]!;
+    expect(out.text).toContain("🏠 منوی اصلی");
+    expect(out.text).toContain("👇");
+    expect(out.keyboard).toHaveLength(3);
   });
 });
 
@@ -352,6 +389,27 @@ describe("regression: field grid duplicates (2026-12-10)", () => {
     expect(new Set(fields.map((b) => b.callbackData)).size).toBe(14);
     expect(new Set(fields.map((b) => b.label)).size).toBe(14);
     expect(buttons.at(-1)!.callbackData).toBe("i"); // back
+  });
+
+  it("edit buttons: exactly one emoji (status only), ❌ for empty, fundamental first", () => {
+    const emptyKb = fieldGridKeyboard(Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, null])) )!;
+    const fields = emptyKb.flat().filter((b) => b.callbackData.startsWith("pf:"));
+    for (const b of fields) {
+      expect(b.label.startsWith("❌ ")).toBe(true);
+      expect(b.label).not.toContain("⬜");
+      // No per-field emoji — the field's own emoji must not appear
+      const f = PROFILE_FIELDS.find((x) => b.callbackData === `pf:${x.key}`)!;
+      expect(b.label).not.toContain(f.emoji);
+    }
+    // Fundamental first: نام before شماره دانشجویی before شماره کارت
+    const labels = fields.map((b) => b.label);
+    expect(labels.findIndex((l) => l.includes("نام"))).toBeLessThan(labels.findIndex((l) => l.includes("شماره دانشجویی")));
+    expect(labels.findIndex((l) => l.includes("شماره دانشجویی"))).toBeLessThan(labels.findIndex((l) => l.includes("شماره کارت بانکی")));
+
+    const filledKb = fieldGridKeyboard(Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, "x"])))!;
+    for (const b of filledKb.flat().filter((b) => b.callbackData.startsWith("pf:"))) {
+      expect(b.label.startsWith("✅ ")).toBe(true);
+    }
   });
 });
 

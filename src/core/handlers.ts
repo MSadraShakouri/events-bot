@@ -1,7 +1,7 @@
 import type { IncomingCallback, IncomingMessage, OutgoingMessage } from "./types";
 import { mainMenuKeyboard } from "../platforms/telegram/client";
 import { fa, cb, parseCallback } from "../platforms/telegram/texts";
-import { PROFILE_FIELDS, FIELD_BY_KEY, profileSummary } from "./profileFields";
+import { FIELD_BY_KEY, ORDERED_FIELDS, profileSummary } from "./profileFields";
 
 /**
  * Platform-agnostic routing decisions (PLAN §19). Returns messages for the
@@ -40,12 +40,14 @@ export function advancedKeyboard(): OutgoingMessage["keyboard"] {
 
 /**
  * Edit grid: FULL-WIDTH (one field per row — labels are long in Persian and
- * two-per-row cramps them) with a status emoji per field:
- * ✅ = has a value, ⬜ = empty. Pass the profile so statuses are real.
+ * two-per-row cramps them), fundamental fields first (ORDERED_FIELDS).
+ * Exactly ONE emoji per button — the status only:
+ * ✅ = has a value, ❌ = empty. No per-field emoji here (that was clutter).
+ * Pass the profile so statuses are real.
  */
 export function fieldGridKeyboard(profile?: Record<string, string | null>): OutgoingMessage["keyboard"] {
-  const rows = PROFILE_FIELDS.map((f) => [
-    { label: `${profile?.[f.key] ? "✅" : "⬜"} ${f.emoji} ${f.labelFa}`, callbackData: `pf:${f.key}` },
+  const rows = ORDERED_FIELDS.map((f) => [
+    { label: `${profile?.[f.key] ? "✅" : "❌"} ${f.labelFa}`, callbackData: `pf:${f.key}` },
   ]);
   rows.push([{ label: fa.back, callbackData: cb.info }]);
   return rows;
