@@ -7,6 +7,7 @@ import {
   type FormDefinition,
 } from "../src/core/forms";
 import { createForm, createFormVersion, getFormWithDefinition, listFormsByCreator } from "../src/db/forms";
+import { fieldTypeKeyboard, formHomeKeyboard, profileFieldPickerKeyboard } from "../src/core/handlers";
 
 type Row = Record<string, unknown>;
 
@@ -229,5 +230,40 @@ describe("form persistence", () => {
     const oldFields = fakeInternal.fields.filter((f) => f.form_version_id === oldVersion.id);
     expect(oldFields).toHaveLength(4);
     expect(await listFormsByCreator(fake, "creator-1")).toHaveLength(1);
+  });
+});
+
+describe("form builder keyboards (single profile entry, ✅/❌ picker)", () => {
+  it("question-type list: profile picker is one full-width top row, custom types 2-per-row", () => {
+    const kb = fieldTypeKeyboard()!;
+    // First row: profile entry, full width, the only way into the picker
+    expect(kb[0]!.length).toBe(1);
+    expect(kb[0]![0]!.callbackData).toBe("ftv:profile_field");
+    expect(kb[0]![0]!.label.startsWith("👤")).toBe(true);
+    const flat = kb.flat();
+    expect(flat.filter((b) => b!.callbackData === "ftv:profile_field")).toHaveLength(1);
+    // Remaining middle rows are the 11 custom types, two per row
+    const custom = kb.slice(1, -1).flat();
+    expect(custom).toHaveLength(11);
+    for (const row of kb.slice(1, -1)) expect(row!.length).toBeLessThanOrEqual(2);
+    expect(kb.at(-1)!.length).toBe(1); // back row
+  });
+
+  it("form home has no duplicate profile button", () => {
+    const flat = formHomeKeyboard("123e4567-e89b-12d3-a456-426614174000")!.flat();
+    expect(flat.some((b) => b!.callbackData.startsWith("fpp:"))).toBe(false);
+    expect(flat.some((b) => b!.callbackData.startsWith("faq:"))).toBe(true);
+  });
+
+  it("profile picker uses ✅/❌ only — no ⬜, no field emoji", () => {
+    const kb = profileFieldPickerKeyboard("123e4567-e89b-12d3-a456-426614174000", ["phone_number"])!;
+    const toggles = kb.flat().filter((b) => b!.callbackData.startsWith("fptg:"));
+    expect(toggles.length).toBeGreaterThan(0);
+    for (const b of toggles) {
+      expect(b!.label.startsWith("✅ ") || b!.label.startsWith("❌ ")).toBe(true);
+      expect(b!.label).not.toContain("⬜");
+    }
+    expect(toggles.find((b) => b!.callbackData === "fptg:phone_number")!.label.startsWith("✅ ")).toBe(true);
+    expect(toggles.find((b) => b!.callbackData !== "fptg:phone_number")!.label.startsWith("❌ ")).toBe(true);
   });
 });

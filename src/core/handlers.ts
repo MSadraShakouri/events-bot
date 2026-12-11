@@ -29,7 +29,6 @@ export const FORM_FIELD_TYPES: Array<[string, string]> = [
   ["file", "فایل"],
   ["info", "متن ثابت"],
   ["heading", "عنوان بخش"],
-  ["profile_field", "فیلد پروفایل"],
 ];
 
 export const btn = (label: string, callbackData: string) => ({ label, callbackData });
@@ -60,7 +59,11 @@ export function formsKeyboard(): OutgoingMessage["keyboard"] {
 }
 
 export function fieldTypeKeyboard(): OutgoingMessage["keyboard"] {
-  const rows: OutgoingMessage["keyboard"] = [];
+  // Profile fields are the main entry (one big full-width row on top),
+  // not a buried pair — the only way into the profile picker.
+  const rows: OutgoingMessage["keyboard"] = [
+    [{ label: fa.formUseProfile, callbackData: "ftv:profile_field" }],
+  ];
   for (let i = 0; i < FORM_FIELD_TYPES.length; i += 2) {
     rows.push(FORM_FIELD_TYPES.slice(i, i + 2).map(([value, label]) => ({ label, callbackData: `ftv:${value}` })));
   }
@@ -71,7 +74,6 @@ export function fieldTypeKeyboard(): OutgoingMessage["keyboard"] {
 export function formHomeKeyboard(formId: string): OutgoingMessage["keyboard"] {
   return [
     [{ label: fa.formAddQuestion, callbackData: `${cb.formAddField}:${formId}` }],
-    [{ label: fa.formUseProfile, callbackData: `${cb.profileFields}:${formId}` }],
     [{ label: fa.formPreviewButton, callbackData: `${cb.formPreview}:${formId}` }],
     [{ label: fa.back, callbackData: cb.myForms }],
   ];
@@ -85,7 +87,7 @@ export function profileFieldPickerKeyboard(formId: string, selected: string[] = 
   const rows: OutgoingMessage["keyboard"] = [];
   for (let i = 0; i < items.length; i += 2) {
     rows.push(items.slice(i, i + 2).map(([key, label]) => ({
-      label: `${selected.includes(key) ? "✅" : "⬜"} ${label}`,
+      label: `${selected.includes(key) ? "✅" : "❌"} ${label}`,
       callbackData: `${cb.profileFieldToggle}:${key}`,
     })));
   }
