@@ -111,6 +111,9 @@ export const fa = {
   myEvents: "🎪 فعالیت‌های من",
   createEvent: "➕ فعالیت جدید",
   eventsEmpty: "هنوز فعالیتی نساخته‌اید. با «➕ فعالیت جدید» شروع کنید.",
+  showArchivedEvents: "🗄️ تمام‌شده و بایگانی",
+  showActiveEvents: "🎪 فعالیت‌های جاری",
+  archivedEventsEmpty: "فعالیت تمام‌شده یا بایگانی‌شده‌ای ندارید.",
   eventCreated: (title: string) => `✅ فعالیت «${title}» ساخته شد.`,
   eventAskTitle: "عنوان فعالیت را بنویسید (۲ تا ۱۲۰ کاراکتر):",
   eventEditTitle: "عنوان فعالیت",
@@ -122,10 +125,11 @@ export const fa = {
   eventEditRegStart: "ثبت‌نام از",
   eventEditRegEnd: "ثبت‌نام تا",
   eventEditDuration: "الگوی مدت",
-  eventAskRegStart: "تاریخ شروع ثبت‌نام را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰ یا ۴۰۵ ۹ ۲۶ ۷:۴۵):",
-  eventAskRegEnd: "تاریخ پایان ثبت‌نام را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۴:۰۰ یا ۴۰۵ ۹ ۲۶ ۷:۴۵):",
+  eventAskRegStart: "تاریخ شروع ثبت‌نام را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰ یا ۱۴۰۵/۰۲/۱۵ ۱۰:۰۰):",
+  eventAskRegEnd: "تاریخ پایان ثبت‌نام را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۴:۰۰ یا ۱۴۰۵/۰۲/۱۵ ۱۰:۰۰):",
   eventAskDurationSessions: "تعداد جلسات را بنویسید (۲ تا ۵۲):",
-  eventDateConfirm: (label: string, display: string) => `${label}: ${display}\n\nدرست است؟`,
+  eventDateConfirm: (label: string, display: string) => `${label}: ${display}\n\nدرست است؟\nاشتباه است؟ همین‌جا دوباره بنویسید، یا «✏️ اصلاح و دوباره نوشتن» را بزنید.`,
+  eventDateConfirmHtml: (label: string, display: string) => `<p>${label}: <b>${display}</b></p><p>درست است؟ اشتباه است؟ همین‌جا دوباره بنویسید، یا <b>«✏️ اصلاح و دوباره نوشتن»</b> را بزنید.</p>`,
   eventDateOrderInvalid: "تاریخ پایان باید بعد از تاریخ شروع باشد.",
   regWindowInvalid: "بازه ثبت‌نام معتبر نیست: پایان ثبت‌نام باید بعد از شروع آن باشد.",
   durationOneDay: "یک‌روزه",
@@ -149,20 +153,20 @@ export const fa = {
   eventOrgs: "🏢 سازمان‌ها",
   eventPublish: "🚀 انتشار",
   eventUnpublish: "↩️ بازگشت به پیش‌نویس",
-  eventCancel: "❌ لغو فعالیت",
-  eventCancelConfirm: "❌ بله، لغو شود",
-  eventCancelFinal: "❌ بله، برای همیشه لغو کن",
+  eventCancel: "لغو فعالیت",
+  eventCancelConfirm: "بله، لغو شود",
+  eventCancelFinal: "بله، برای همیشه لغو کن",
   eventCancelAsk1: "⚠️ این فعالیت لغو می‌شود و از دسترس خارج می‌شود. ادامه می‌دهید؟",
   eventCancelAsk2: "⚠️ مطمئنید؟ این فعالیت برای همیشه لغو می‌شود.",
   eventHide: "🙈 پنهان کردن",
   eventRestore: "👁️ بازیابی",
   eventAskDesc: "توضیحات فعالیت را بنویسید (حداکثر ۲۰۰۰ کاراکتر):",
   eventAskLocation: "مکان فعالیت را بنویسید:",
-  eventAskStart: "تاریخ شروع را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰ یا ۴۰۵ ۹ ۲۶ ۷:۴۵):",
-  eventAskEnd: "تاریخ پایان را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۴:۰۰ یا ۴۰۵ ۹ ۲۶ ۷:۴۵):",
+  eventAskStart: "تاریخ شروع را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰ یا ۱۴۰۵/۰۲/۱۵ ۱۰:۰۰):",
+  eventAskEnd: "تاریخ پایان را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۴:۰۰ یا ۱۴۰۵/۰۲/۱۵ ۱۰:۰۰):",
   eventAskCapacity: "ظرفیت را به صورت عدد بنویسید:",
   eventAskTags: "برچسب‌ها را با کاما بنویسید (مثلاً: ورزش، آموزشی):",
-  eventAskSupport: "آیدی پشتیبانی را به شکل @username بنویسید:",
+  eventAskSupport: "آیدی پشتیبانی را بنویسید (با @ یا بدون آن):",
   eventSaved: "✅ ذخیره شد.",
   eventOrgsTitle: "🏢 سازمان‌های وابسته را انتخاب کنید",
   eventOrgsHint: "سازمان فقط هنگام انتشار لازم است؛ بدون سازمان هم می‌توانید فعالیت را بسازید. وابستگی یعنی نمایش زیر نام سازمان؛ تأیید انتشار جداگانه لازم است.",
@@ -377,7 +381,7 @@ export type ParsedCallback =
   | { kind: "eventHide"; eventId: string }
   | { kind: "eventRestore"; eventId: string }
   | { kind: "orgCreate" }
-  | { kind: "myEvents"; page: number }
+  | { kind: "myEvents"; page: number; archived: boolean }
   | { kind: "myOrgs" }
   | { kind: "findClearTags" }
   | { kind: "orgHome"; orgId: string }
@@ -483,8 +487,8 @@ export function parseCallback(data: string): ParsedCallback {
   if (data === cb.eventFormCreate) return { kind: "eventFormCreate" };
   if (data === cb.findTags) return { kind: "findTags" };
   if (data === cb.orgCreate) return { kind: "orgCreate" };
-  const myEv = data.match(/^em(?::(\d{1,3}))?$/);
-  if (myEv) return { kind: "myEvents", page: myEv[1] ? Number(myEv[1]) : 0 };
+  const myEv = data.match(/^em(?::([01])(?::(\d{1,3}))?|:(\d{1,3}))?$/);
+  if (myEv) return myEv[3] ? { kind: "myEvents", page: Number(myEv[3]), archived: false } : { kind: "myEvents", page: myEv[2] ? Number(myEv[2]) : 0, archived: myEv[1] === "1" };
   if (data === cb.myOrgs) return { kind: "myOrgs" };
   if (data === cb.findClearTags) return { kind: "findClearTags" };
   if (data === cb.createForm) return { kind: "createForm" };

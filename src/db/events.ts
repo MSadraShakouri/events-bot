@@ -7,6 +7,7 @@ import { newId } from "./users";
 import {
   canCancelEvent,
   canDecidePublication,
+  normalizeSupportContact,
   normalizeTagSlug,
   searchAndRank,
   validateEventInput,
@@ -149,7 +150,7 @@ export async function createEvent(db: D1Database, creatorUserId: string, input: 
       `INSERT INTO events (id, creator_user_id, title, description, location, support_contact, form_id, status, starts_at, ends_at, registration_opens_at, registration_closes_at, duration_pattern, duration_config_json, capacity_mode, capacity, payment_placement, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       eventId, creatorUserId, input.title.trim(), input.description?.trim() || null, input.location?.trim() || null,
-      input.supportContact?.trim() || null, input.formId ?? null,
+      (input.supportContact?.trim() ? normalizeSupportContact(input.supportContact) : null), input.formId ?? null,
       input.startsAt ?? "", input.endsAt ?? "", input.registrationOpensAt ?? null, input.registrationClosesAt ?? null,
       input.durationPattern, input.durationConfig ? JSON.stringify(input.durationConfig) : null,
       input.capacityMode, input.capacityMode === "fixed" ? input.capacity ?? null : null,
@@ -277,7 +278,7 @@ export async function updateEvent(db: D1Database, eventId: string, patch: Partia
   if (patch.title !== undefined) sets.push(["title = ?", patch.title.trim()]);
   if (patch.description !== undefined) sets.push(["description = ?", patch.description?.trim() || null]);
   if (patch.location !== undefined) sets.push(["location = ?", patch.location?.trim() || null]);
-  if (patch.supportContact !== undefined) sets.push(["support_contact = ?", patch.supportContact?.trim() || null]);
+  if (patch.supportContact !== undefined) sets.push(["support_contact = ?", patch.supportContact?.trim() ? (normalizeSupportContact(patch.supportContact) ?? patch.supportContact.trim()) : null]);
   if (patch.formId !== undefined) sets.push(["form_id = ?", patch.formId]);
   if (patch.startsAt !== undefined) sets.push(["starts_at = ?", patch.startsAt ?? ""]);
   if (patch.endsAt !== undefined) sets.push(["ends_at = ?", patch.endsAt ?? ""]);

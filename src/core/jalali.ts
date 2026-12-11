@@ -1,7 +1,7 @@
 /**
  * Jalali calendar + digit conversion — the single date module.
  *
- * Forgiving by design (users type dates like «۴۰۵ ۹ ۲۶ ۷:۴۵»):
+ * Forgiving by design (users type dates like «۴۰۵ ۲ ۱۵ ۷:۴۵»):
  * Persian/Arabic/Latin digits, `/ - .` or space separators, 2- or
  * 3-digit years expanded (۴۰۵ → ۱۴۰۵, ۹۹ → ۱۳۹۹), single-digit
  * month/day/hour/minute. profileFields (birthdays/years) and events
@@ -67,7 +67,7 @@ export function jalaliPartsNeedConfirmation(p: JalaliDateTimeParts): boolean {
 
 /**
  * Parse a Jalali date (optionally with time) in any forgiving form:
- * `1405/09/26 10:00`, `1405-9-26`, `۴۰۵ ۹ ۲۶ ۷:۴۵`, `405.9.26 7:5`.
+ * `1405/09/26 10:00`, `1405-9-26`, `۴۰۵ ۲ ۱۵ ۷:۴۵`, `405.9.26 7:5`.
  * Returns null for anything that is not a real Jalali date in a
  * plausible year range (1300–1499 after expansion).
  */

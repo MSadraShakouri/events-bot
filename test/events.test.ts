@@ -200,9 +200,9 @@ describe("event validation (PLAN §6)", () => {
   it("jalaliToIso accepts forgiving input: short year, spaces, single digits", () => {
     // The exact user-reported case: ۴۰۵ ۹ ۲۶ ۷:۴۵
     expect(jalaliToIso("۴۰۵ ۹ ۲۶ ۷:۴۵")).toBe("2026-12-16T07:45:00.000Z");
-    // Hour-only (the reported case): minute inferred -> needs confirmation
-    expect(jalaliToIso("۴۰۵ ۹ ۲۶ ۱۴")).toBe("2026-12-16T14:00:00.000Z");
-    expect(jalaliPartsNeedConfirmation(parseJalaliDateTime("۴۰۵ ۹ ۲۶ ۱۴")!)).toBe(true);
+    // Hour-only: minute inferred -> needs confirmation
+    expect(jalaliToIso("۴۰۵ ۲ ۱۵ ۱۴")).toBe("2026-05-04T14:00:00.000Z");
+    expect(jalaliPartsNeedConfirmation(parseJalaliDateTime("۴۰۵ ۲ ۱۵ ۱۴")!)).toBe(true);
     expect(jalaliPartsNeedConfirmation(parseJalaliDateTime("1405/09/26 14:30")!)).toBe(false);
     expect(jalaliPartsNeedConfirmation(parseJalaliDateTime("1405/09/26")!)).toBe(true); // defaulted time
     expect(jalaliToIso("1405-9-26 7:5")).toBe("2026-12-16T07:05:00.000Z");
@@ -310,6 +310,25 @@ describe("event persistence", () => {
     const event = await createEvent(fake, "creator-1", input("", { organizationIds: [] }));
     expect(event.status).toBe("draft");
     expect(event.associations).toEqual([]);
+  });
+
+  it("support contact works with or without @ and is stored with it", async () => {
+    expect(validateEventInput(input("o1", { supportContact: "MSadraShakouri" }))).toEqual([]);
+    expect(validateEventInput(input("o1", { supportContact: "@MSadraShakouri" }))).toEqual([]);
+    expect(validateEventInput(input("o1", { supportContact: "bad handle!" })).length).toBeGreaterThan(0);
+    const fake = db();
+    const event = await createEvent(fake, "creator-1", input("", { organizationIds: [], supportContact: "MSadraShakouri" }));
+    expect(event.supportContact).toBe("@MSadraShakouri");
+  });
+
+  it("finished/archived partition: cancelled, archived status, or end date passed", async () => {
+    const { isFinishedOrArchived } = await import("../src/core/events");
+    const now = Date.parse("2026-12-20T00:00:00Z");
+    expect(isFinishedOrArchived({ status: "published", endsAt: "2026-12-19T00:00:00Z" }, now)).toBe(true);
+    expect(isFinishedOrArchived({ status: "published", endsAt: "2026-12-21T00:00:00Z" }, now)).toBe(false);
+    expect(isFinishedOrArchived({ status: "cancelled", endsAt: null }, now)).toBe(true);
+    expect(isFinishedOrArchived({ status: "archived", endsAt: null }, now)).toBe(true);
+    expect(isFinishedOrArchived({ status: "draft", endsAt: null }, now)).toBe(false);
   });
 
   it("a new event has no invented dates", async () => {
@@ -445,8 +464,10 @@ describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
     expect(parseCallback("fmc1")).toEqual({ kind: "formMetaClear1" });
     expect(parseCallback("fmc3")).toEqual({ kind: "formMetaClearExec" });
     expect(parseCallback("fmv2:field_1")).toEqual({ kind: "formFieldDeleteConfirm2", stableKey: "field_1" });
-    expect(parseCallback("em")).toEqual({ kind: "myEvents", page: 0 });
-    expect(parseCallback("em:2")).toEqual({ kind: "myEvents", page: 2 });
+    expect(parseCallback("em")).toEqual({ kind: "myEvents", page: 0, archived: false });
+    expect(parseCallback("em:2")).toEqual({ kind: "myEvents", page: 2, archived: false });
+    expect(parseCallback("em:1:2")).toEqual({ kind: "myEvents", page: 2, archived: true });
+    expect(parseCallback("em:0:0")).toEqual({ kind: "myEvents", page: 0, archived: false });
     expect(parseCallback("efc")).toEqual({ kind: "eventFormCreate" });
     expect(parseCallback("ftg")).toEqual({ kind: "findTags" });
     expect(parseCallback(`erg:${U}`)).toEqual({ kind: "eventRegister", eventId: U });

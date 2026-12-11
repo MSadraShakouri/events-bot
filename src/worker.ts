@@ -7,7 +7,7 @@ import { createTicket, getTicket, approveTicketMove, rejectTicket } from "./db/t
 import { TelegramClient, mainMenuKeyboard, type BotClient, type TelegramUpdate } from "./platforms/telegram/client";
 import { BaleClient } from "./platforms/bale/client";
 import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, formsKeyboard, fieldTypeKeyboard, formHomeKeyboard, profileFieldPickerKeyboard, FLOW_PROFILE, FLOW_RECOVERY, FLOW_FORM_BUILDER, FLOW_EVENT_BUILDER, FLOW_ORG_BUILDER, FLOW_DISCOVERY, FORM_FIELD_TYPES, eventHomeKeyboard, eventFormsKeyboard, tagFilterKeyboard, eventOrgsKeyboard } from "./core/handlers";
-import { jalaliToIso, isoToJalali, jalaliPartsNeedConfirmation, parseJalaliDateTime } from "./core/events";
+import { isFinishedOrArchived, jalaliToIso, isoToJalali, jalaliPartsNeedConfirmation, normalizeSupportContact, parseJalaliDateTime } from "./core/events";
 import { createEvent, getEventWithAssociations, getOrganizationRole, listEventsByCreator, listOrganizations, listOrganizationsForUser, listPublishedEventsByOrganization, listTags, listPendingApprovals, setEventOrganization, updateEvent, publishEvent, unpublishEvent, cancelEvent, setEventHidden, decideAssociation, createOrganization, addOrganizationMember, searchDiscoverableEvents, type StoredEventWithAssociations } from "./db/events";
 import { FIELD_BY_KEY, ORDERED_FIELDS, displayValue, canonicalPhone, parseBirthday, toLatinDigits, toPersianDigits } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
@@ -317,24 +317,30 @@ async function eventDetailPanel(env: Env, chatId: string, eventId: string): Prom
   };
 }
 
-async function myEventsPanel(env: Env, chatId: string, userId: string, page = 0): Promise<OutgoingMessage> {
+async function myEventsPanel(env: Env, chatId: string, userId: string, page = 0, archived = false): Promise<OutgoingMessage> {
   const all = await listEventsByCreator(env.DB, userId);
+  const filtered = all.filter((e) => isFinishedOrArchived(e) === archived);
   const perPage = 5;
-  const totalPages = Math.max(1, Math.ceil(all.length / perPage));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const safePage = Math.min(Math.max(0, page), totalPages - 1);
-  const pageEvents = all.slice(safePage * perPage, safePage * perPage + perPage);
-  const rows: OutgoingMessage["keyboard"] = [[{ label: fa.createEvent, callbackData: cb.eventCreate }]];
+  const pageEvents = filtered.slice(safePage * perPage, safePage * perPage + perPage);
+  const rows: OutgoingMessage["keyboard"] = [];
+  if (!archived) rows.push([{ label: fa.createEvent, callbackData: cb.eventCreate }]);
   for (const e of pageEvents) {
     rows.push([{ label: `${e.title} — ${e.isHidden ? fa.statusHidden : e.status === "published" ? fa.statusPublished : e.status === "cancelled" ? fa.statusCancelled : fa.statusDraft}`, callbackData: `${cb.eventHome}:${e.id}` }]);
   }
   if (totalPages > 1) {
     const pager: NonNullable<OutgoingMessage["keyboard"]>[number] = [];
-    if (safePage > 0) pager.push({ label: fa.formPagePrev, callbackData: `${cb.myEvents}:${safePage - 1}` });
-    if (safePage < totalPages - 1) pager.push({ label: fa.formPageNext, callbackData: `${cb.myEvents}:${safePage + 1}` });
+    if (safePage > 0) pager.push({ label: fa.formPagePrev, callbackData: `${cb.myEvents}:${archived ? 1 : 0}:${safePage - 1}` });
+    if (safePage < totalPages - 1) pager.push({ label: fa.formPageNext, callbackData: `${cb.myEvents}:${archived ? 1 : 0}:${safePage + 1}` });
     if (pager.length) rows.push(pager);
   }
+  rows.push([archived
+    ? { label: fa.showActiveEvents, callbackData: `${cb.myEvents}:0:0` }
+    : { label: fa.showArchivedEvents, callbackData: `${cb.myEvents}:1:0` }]);
   rows.push([{ label: fa.back, callbackData: cb.menu }]);
-  return { chatId, text: fa.crumbLine(fa.crumbEvents, all.length ? fa.myEvents : fa.eventsEmpty), html: fa.crumbLineHtml(fa.crumbEvents, all.length ? `<h3>${fa.myEvents}</h3>` : `<h3>${fa.myEvents}</h3><p>${fa.eventsEmpty}</p>`), keyboard: rows };
+  const emptyText = archived ? fa.archivedEventsEmpty : fa.eventsEmpty;
+  return { chatId, text: fa.crumbLine(fa.crumbEvents, filtered.length ? fa.myEvents : emptyText), html: fa.crumbLineHtml(fa.crumbEvents, filtered.length ? `<h3>${fa.myEvents}</h3>` : `<h3>${fa.myEvents}</h3><p>${emptyText}</p>`), keyboard: rows };
 }
 
 async function discoveryPanel(env: Env, chatId: string, selectedTags: string[]): Promise<OutgoingMessage> {
@@ -579,7 +585,7 @@ async function advanceFormBuilder(
     } else if (DATE_WHENS.includes(which)) {
       const parts = parseJalaliDateTime(text);
       const iso = parts ? jalaliToIso(text) : null;
-      if (!parts || !iso) { await client.sendMessage({ chatId: incoming.chatId, text: "تاریخ شمسی معتبر بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰ یا ۴۰۵ ۹ ۲۶ ۷:۴۵).", keyboard: [[{ label: fa.back, callbackData: `${cb.eventEdit}:dates:${eventId}` }]] }); return true; }
+      if (!parts || !iso) { await client.sendMessage({ chatId: incoming.chatId, text: "تاریخ شمسی معتبر بنویسید (مثلاً ۱۴۰۵/۰۲/۱۵ ۱۰:۰۰).", keyboard: [[{ label: fa.back, callbackData: `${cb.eventEdit}:dates:${eventId}` }]] }); return true; }
       const isReg = which.startsWith("reg_");
       const startIso = which === "starts_at" || which === "reg_starts_at" ? iso : isReg ? event.registrationOpensAt : event.startsAt;
       const endIso = which === "ends_at" || which === "reg_ends_at" ? iso : isReg ? event.registrationClosesAt : event.endsAt;
@@ -596,9 +602,9 @@ async function advanceFormBuilder(
         const display = eventDateText(iso);
         await client.sendMessage({
           chatId: incoming.chatId,
-          text: fa.crumbLine(fa.crumbEvents, `${fa.eventDateConfirm(label, display)}\n\nاشتباه است؟ «${fa.fixLabel}» را بزنید.`),
-          html: fa.crumbLineHtml(fa.crumbEvents, `<p>${escHtml(fa.eventDateConfirm(label, display))}</p>`),
-          keyboard: [[{ label: fa.confirmYes, callbackData: cb.confirmYes }, { label: fa.fixLabel, callbackData: `${cb.eventEdit}:${which}:${eventId}` }], [{ label: fa.back, callbackData: `${cb.eventEdit}:dates:${eventId}` }]],
+          text: fa.crumbLine(fa.crumbEvents, fa.eventDateConfirm(label, display)),
+          html: fa.crumbLineHtml(fa.crumbEvents, fa.eventDateConfirmHtml(label, display)),
+          keyboard: [[{ label: fa.confirmYes, callbackData: cb.confirmYes }, { label: fa.fixLabel, callbackData: `${cb.eventEdit}:${which}:${eventId}` }]],
         });
         return true;
       }
@@ -629,8 +635,9 @@ async function advanceFormBuilder(
     } else if (which === "tags") {
       patch.tags = text.split(/[,،]/).map((t) => t.trim()).filter(Boolean).slice(0, 10);
     } else if (which === "support") {
-      if (!/^@[A-Za-z0-9_](5, 32)$/.test(text)) { await client.sendMessage({ chatId: incoming.chatId, text: "آیدی باید به شکل @username باشد.", keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] }); return true; }
-      patch.supportContact = text;
+      const sup = normalizeSupportContact(text);
+      if (!sup) { await client.sendMessage({ chatId: incoming.chatId, text: "آیدی معتبر نیست (۵ تا ۳۲ حرف، عدد یا _؛ با @ یا بدون آن).", keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] }); return true; }
+      patch.supportContact = sup;
     } else {
       return false;
     }
@@ -641,7 +648,8 @@ async function advanceFormBuilder(
     const savedPanel = DATE_WHENS.includes(which)
       ? await eventDatesPanel(env, incoming.chatId, userId, eventId)
       : await eventHomePanel(env, incoming.chatId, userId, eventId);
-    await client.sendMessage({ chatId: incoming.chatId, text: fa.eventSaved, html: savedPanel?.html, keyboard: savedPanel?.keyboard });
+    if (savedPanel) await client.sendMessage(savedPanel);
+    else await client.sendMessage({ chatId: incoming.chatId, text: fa.eventSaved, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] });
     return true;
   }
 
@@ -670,11 +678,11 @@ async function advanceFormBuilder(
     }
     const home = await formHomePanel(env, incoming.chatId, userId, formId);
     await clearFlow(env.DB, userId, incoming.platform);
-    await client.sendMessage({
+    if (home) await client.sendMessage(home);
+    else await client.sendMessage({
       chatId: incoming.chatId,
       text: fa.formMetaSaved,
-      html: home?.html,
-      keyboard: home?.keyboard,
+      keyboard: [[{ label: fa.back, callbackData: `${cb.formHome}:${formId}` }]],
     });
     return true;
   }
@@ -955,7 +963,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "myEvents") {
-      await editOrSend(client, chatId, messageId, await myEventsPanel(env, chatId, userId, parsed.page));
+      await editOrSend(client, chatId, messageId, await myEventsPanel(env, chatId, userId, parsed.page, parsed.archived));
       await answer();
       return;
     }
@@ -1127,13 +1135,14 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
           const panel = DATE_WHENS.includes(which)
             ? await eventDatesPanel(env, chatId, userId, eventId)
             : await eventHomePanel(env, chatId, userId, eventId);
-          if (panel) await editOrSend(client, chatId, messageId, { text: fa.eventSaved, keyboard: panel.keyboard });
+          toastText = fa.eventSaved;
+          if (panel) await editOrSend(client, chatId, messageId, panel);
         } else {
           await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_event_clear1", context: { eventId, which } });
           await editOrSend(client, chatId, messageId, {
             text: fa.crumbLine(fa.crumbEvents, fa.clearAsk1),
             html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.clearAsk1}</h3>`),
-            keyboard: [[{ label: fa.clearConfirm1, callbackData: cb.eventClear2, style: "danger" }], [{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]],
+            keyboard: [[{ label: fa.clearConfirm1, callbackData: cb.eventClear2, style: "danger" }, { label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]],
           });
         }
       }
@@ -1178,7 +1187,8 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
               await updateEvent(env.DB, eventId, { durationPattern: "recurring", durationConfig: { sessions, registrationCovers: parsed.kind === "durationWhole" ? "whole_series" : "per_session" } }, userId).catch(() => undefined);
               await clearFlow(env.DB, userId, platform);
               const panel = await eventDatesPanel(env, chatId, userId, eventId);
-              if (panel) await editOrSend(client, chatId, messageId, { text: fa.eventSaved, keyboard: panel.keyboard });
+              toastText = fa.eventSaved;
+              if (panel) await editOrSend(client, chatId, messageId, panel);
               await answer();
               return;
             }
@@ -1187,7 +1197,8 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
             await updateEvent(env.DB, eventId, { durationPattern: parsed.kind === "durationOne" ? "one_day" : "multi_day", durationConfig: null }, userId).catch(() => undefined);
             await clearFlow(env.DB, userId, platform);
             const panel = await eventDatesPanel(env, chatId, userId, eventId);
-            if (panel) await editOrSend(client, chatId, messageId, { text: fa.eventSaved, keyboard: panel.keyboard });
+            toastText = fa.eventSaved;
+            if (panel) await editOrSend(client, chatId, messageId, panel);
           }
         }
       }
@@ -1231,7 +1242,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       await editOrSend(client, chatId, messageId, {
         text: fa.crumbLine(fa.crumbEvents, ask),
         html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${ask}</h3>`),
-        keyboard: [[btn], [{ label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }]],
+        keyboard: [[btn, { label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }]],
       });
       await answer();
       return;
@@ -1495,12 +1506,13 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
           else if (which === "outro") await updateFormMeta(env.DB, formId, { outro: null });
           const home = await formHomePanel(env, chatId, userId, formId);
           await clearFlow(env.DB, userId, platform);
-          if (home) await editOrSend(client, chatId, messageId, { text: fa.formMetaSaved, keyboard: home.keyboard });
+          toastText = fa.formMetaSaved;
+          if (home) await editOrSend(client, chatId, messageId, home);
         } else {
           await editOrSend(client, chatId, messageId, {
             text: fa.crumbLine(fa.crumbForms, fa.clearAsk1),
             html: fa.crumbLineHtml(fa.crumbForms, `<h3>${fa.clearAsk1}</h3>`),
-            keyboard: [[{ label: fa.clearConfirm1, callbackData: cb.formMetaClear2, style: "danger" }], [{ label: fa.back, callbackData: `${cb.formHome}:${formId}` }]],
+            keyboard: [[{ label: fa.clearConfirm1, callbackData: cb.formMetaClear2, style: "danger" }, { label: fa.back, callbackData: `${cb.formHome}:${formId}` }]],
           });
         }
       }
@@ -1713,7 +1725,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
           await clearFlow(env.DB, userId, platform);
           toastText = fa.eventSaved;
           const panel = await eventDatesPanel(env, chatId, userId, eventId);
-          if (panel) await editOrSend(client, chatId, messageId, { text: fa.eventSaved, keyboard: panel.keyboard });
+          if (panel) await editOrSend(client, chatId, messageId, panel);
           await answer();
           return;
         }

@@ -285,8 +285,10 @@ export function formFieldKeyboard(stableKey: string): OutgoingMessage["keyboard"
 
 export function formFieldDeleteKeyboard(stableKey: string): OutgoingMessage["keyboard"] {
   return [
-    [{ label: fa.formDeleteConfirm, callbackData: `${cb.formFieldDeleteConfirm}:${stableKey}`, style: "danger" }],
-    [{ label: fa.backToFieldList, callbackData: cb.formFieldsBack }],
+    [
+      { label: fa.formDeleteConfirm, callbackData: `${cb.formFieldDeleteConfirm}:${stableKey}`, style: "danger" },
+      { label: fa.backToFieldList, callbackData: cb.formFieldsBack },
+    ],
   ];
 }
 

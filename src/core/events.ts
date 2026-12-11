@@ -61,7 +61,14 @@ export type DiscoveredEvent<T extends EventRecord = EventRecord> = T & {
 };
 
 const SLUG_RE = /^[\p{L}\p{N}_-]+$/u;
-const SUPPORT_RE = /^@[A-Za-z0-9_]{5,32}$/;
+const SUPPORT_RE = /^@?[A-Za-z0-9_]{5,32}$/;
+
+/** Support contact: the @ is optional input; stored canonically with it. */
+export function normalizeSupportContact(raw: string): string | null {
+  const v = raw.trim();
+  if (!SUPPORT_RE.test(v)) return null;
+  return v.startsWith("@") ? v : `@${v}`;
+}
 
 /** Normalize a tag to its slug (lowercase, spaces → -). Returns null when invalid. */
 export function normalizeTagSlug(raw: string): string | null {
@@ -105,7 +112,7 @@ export function validateEventInput(input: EventInput): string[] {
     if (!input.capacity || input.capacity < 1 || input.capacity > 100000) errors.push("ظرفیت باید عددی مثبت باشد.");
   }
   if (input.supportContact && !SUPPORT_RE.test(input.supportContact.trim())) {
-    errors.push("تماس پشتیبانی باید به شکل @username باشد.");
+    errors.push("تماس پشتیبانی معتبر نیست (۵ تا ۳۲ حرف، عدد یا _؛ با @ یا بدون آن).");
   }
   // Organizations are optional at creation and only required to publish
   // (§16.3): an event must not be blocked just because no org exists yet.
@@ -174,6 +181,11 @@ export { jalaliToIso, isoToJalali, parseJalaliDateTime, jalaliPartsNeedConfirmat
 /** Decide whether a role may approve publication for an organization (§16.1). */
 export function canDecidePublication(role: OrgRole | null | undefined): boolean {
   return role === "admin" || role === "representative";
+}
+
+/** Finished or inactive: cancelled, archived, or its end date has passed. */
+export function isFinishedOrArchived(e: { status: EventStatus; endsAt: string | null }, nowMs: number = Date.now()): boolean {
+  return e.status === "cancelled" || e.status === "archived" || (!!e.endsAt && Date.parse(e.endsAt) < nowMs);
 }
 
 /** Only creators cancel/delete their own event (§8.4, §16.1). */
