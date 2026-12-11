@@ -17,6 +17,9 @@ export const FLOW_PROFILE = "profile_edit";
 export const FLOW_RECOVERY = "recovery";
 export const FLOW_LINK_ENTER = "link_enter";
 export const FLOW_FORM_BUILDER = "form_builder";
+export const FLOW_EVENT_BUILDER = "event_builder";
+export const FLOW_ORG_BUILDER = "org_builder";
+export const FLOW_DISCOVERY = "discovery";
 
 export const FORM_FIELD_TYPES: Array<[string, string]> = [
   ["short_text", "متن کوتاه"],
@@ -43,13 +46,69 @@ export function profileMenuKeyboard(): OutgoingMessage["keyboard"] {
   ];
 }
 
-/** Create hub: activity creation now contains its attached form (PLAN §1). */
+/** Create hub: activities contain their form, events contain the activity (PLAN §1). */
 export function createHubKeyboard(): OutgoingMessage["keyboard"] {
   return [
+    [{ label: fa.createEvent, callbackData: cb.eventCreate }],
+    [{ label: fa.myEvents, callbackData: cb.myEvents }],
     [{ label: fa.createForm, callbackData: cb.createForm }],
     [{ label: fa.myForms, callbackData: cb.myForms }],
+    [{ label: fa.myOrgs, callbackData: cb.myOrgs }],
     [{ label: fa.back, callbackData: cb.menu }],
   ];
+}
+
+/** Event home: one row per editor, one leading emoji (consistent with form home). */
+export function eventHomeKeyboard(eventId: string): OutgoingMessage["keyboard"] {
+  return [
+    [{ label: fa.eventEditTitle, callbackData: `${cb.eventEdit}:title:${eventId}` }],
+    [{ label: fa.eventEditDesc, callbackData: `${cb.eventEdit}:description:${eventId}` }],
+    [{ label: fa.eventEditLocation, callbackData: `${cb.eventEdit}:location:${eventId}` }],
+    [{ label: fa.eventEditStart, callbackData: `${cb.eventEdit}:starts_at:${eventId}` }],
+    [{ label: fa.eventEditEnd, callbackData: `${cb.eventEdit}:ends_at:${eventId}` }],
+    [{ label: fa.eventEditCapacity, callbackData: `${cb.eventEdit}:capacity:${eventId}` }],
+    [{ label: fa.eventEditTags, callbackData: `${cb.eventEdit}:tags:${eventId}` }],
+    [{ label: fa.eventEditSupport, callbackData: `${cb.eventEdit}:support:${eventId}` }],
+    [{ label: fa.eventOrgs, callbackData: `${cb.eventOrgs}:${eventId}` }],
+    [{ label: fa.eventPublish, callbackData: `${cb.eventPublish}:${eventId}` }],
+    [{ label: fa.eventUnpublish, callbackData: `${cb.eventUnpublish}:${eventId}` }],
+    [{ label: fa.eventCancel, callbackData: `${cb.eventCancelConfirm}:${eventId}`, style: "danger" }],
+    [{ label: fa.back, callbackData: cb.myEvents }],
+  ];
+}
+
+/** Discovery tag filter: 2-per-row ✅/❌ (same as profile picker). */
+export function tagFilterKeyboard(allTags: string[], selected: string[]): OutgoingMessage["keyboard"] {
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (let i = 0; i < allTags.length; i += 2) {
+    rows.push(allTags.slice(i, i + 2).map((slug) => ({
+      label: `${selected.includes(slug) ? "✅" : "❌"} ${slug}`,
+      callbackData: `${cb.tagToggle}:${slug}`,
+    })));
+  }
+  if (selected.length) rows.push([{ label: fa.findClearTags, callbackData: cb.findClearTags }]);
+  rows.push([{ label: fa.back, callbackData: cb.menu }]);
+  return rows;
+}
+
+/** Organization picker for an event: 2-per-row ✅/❌. */
+export function eventOrgsKeyboard(eventId: string, orgs: { id: string; name: string }[], linkedIds: string[]): OutgoingMessage["keyboard"] {
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (let i = 0; i < orgs.length; i += 2) {
+    rows.push(orgs.slice(i, i + 2).map((o) => ({
+      label: `${linkedIds.includes(o.id) ? "✅" : "❌"} ${o.name}`,
+      callbackData: `${cb.eventOrgToggle}:${eventId}:${o.id}`,
+    })));
+  }
+  rows.push([{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]);
+  return rows;
+}
+
+/** Organization home: pending inbox first (needs attention), then hide/restore. */
+export function orgHomeKeyboard(pending: { id: string; title: string }[], orgId: string): OutgoingMessage["keyboard"] {
+  const rows: OutgoingMessage["keyboard"] = pending.map((e) => [{ label: `⏳ ${e.title}`, callbackData: `${cb.orgHome}:${orgId}` }]);
+  rows.push([{ label: fa.back, callbackData: cb.create }]);
+  return rows;
 }
 
 export function formsKeyboard(): OutgoingMessage["keyboard"] {
@@ -299,6 +358,25 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "fieldBack":
     case "fieldRequiredValue":
       return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.myForms), keyboard: formsKeyboard() }];
+    case "eventHome":
+    case "eventDetail":
+    case "eventCreate":
+    case "eventEdit":
+    case "eventOrgs":
+    case "eventOrgToggle":
+    case "eventPublish":
+    case "eventUnpublish":
+    case "eventCancelConfirm":
+    case "eventHide":
+    case "eventRestore":
+    case "orgCreate":
+    case "orgHome":
+    case "orgApprove":
+    case "orgReject":
+    case "myEvents":
+    case "myOrgs":
+    case "tagToggle":
+    case "findClearTags":
     case "formHome":
     case "formPreview":
     case "formAddField":

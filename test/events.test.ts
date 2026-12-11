@@ -4,6 +4,8 @@ import {
   canDecidePublication,
   isDiscoverable,
   isPublishable,
+  isoToJalali,
+  jalaliToIso,
   normalizeTagSlug,
   searchAndRank,
   validateEventInput,
@@ -18,6 +20,7 @@ import {
   getEventWithAssociations,
   searchDiscoverableEvents,
   setEventHidden,
+  unpublishEvent,
 } from "../src/db/events";
 
 type Row = Record<string, unknown>;
@@ -122,6 +125,11 @@ class FakeStatement {
       if (ev) { ev.is_hidden = hidden; ev.hidden_reason = reason; ev.updated_at = updated; }
       return {};
     }
+    if (sql.startsWith("UPDATE events SET status = 'draft'")) {
+      const ev = this.db.events.get(a[1] as string);
+      if (ev) { ev.status = "draft"; ev.updated_at = a[0]; }
+      return {};
+    }
     if (sql.startsWith("UPDATE events SET status = 'cancelled'")) {
       const ev = this.db.events.get(a[1] as string);
       if (ev) { ev.status = "cancelled"; ev.updated_at = a[0]; }
@@ -165,6 +173,11 @@ describe("event validation (PLAN §6)", () => {
   it("requires sessions for recurring events", () => {
     expect(validateEventInput(input("o1", { durationPattern: "recurring" })).some((e) => e.includes("جلسات"))).toBe(true);
     expect(validateEventInput(input("o1", { durationPattern: "recurring", durationConfig: { sessions: 4 } }))).toEqual([]);
+  });
+  it("converts Jalali dates both ways", () => {
+    expect(jalaliToIso("1405/09/25 10:00")).toBe("2026-12-15T10:00:00.000Z");
+    expect(isoToJalali("2026-12-15T10:00:00.000Z")).toEqual({ year: 1405, month: 9, day: 25 });
+    expect(jalaliToIso("not a date")).toBeNull();
   });
   it("normalizes Persian tag slugs", () => {
     expect(normalizeTagSlug("  ورزش ")).toBe("ورزش");

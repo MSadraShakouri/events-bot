@@ -223,6 +223,96 @@ export async function cancelEvent(db: D1Database, eventId: string, actorUserId: 
   return (await getEventWithAssociations(db, eventId))!;
 }
 
+export async function listOrganizations(db: D1Database): Promise<StoredOrganization[]> {
+  const rows = await db.prepare(`SELECT * FROM organizations ORDER BY name ASC`).all<OrgRow>();
+  return rows.results.map((r) => ({ id: r.id, name: r.name, description: r.description, createdAt: r.created_at, updatedAt: r.updated_at }));
+}
+
+export async function listOrganizationsForUser(db: D1Database, userId: string): Promise<(StoredOrganization & { role: OrgRole })[]> {
+  const rows = await db.prepare(`SELECT o.*, m.role AS role FROM organizations o JOIN organization_members m ON m.organization_id = o.id WHERE m.user_id = ? ORDER BY o.name ASC`).bind(userId).all<OrgRow & { role: OrgRole }>();
+  return rows.results.map((r) => ({ id: r.id, name: r.name, description: r.description, createdAt: r.created_at, updatedAt: r.updated_at, role: r.role }));
+}
+
+export async function listTags(db: D1Database): Promise<string[]> {
+  const rows = await db.prepare(`SELECT slug FROM tags ORDER BY slug ASC`).all<{ slug: string }>();
+  return rows.results.map((r) => r.slug);
+}
+
+/** Pending publication decisions for an organization (§16.3 inbox). */
+export async function listPendingApprovals(db: D1Database, organizationId: string): Promise<StoredEvent[]> {
+  const rows = await db.prepare(`SELECT e.* FROM events e JOIN event_organizations a ON a.event_id = e.id WHERE a.organization_id = ? AND a.approval_status = 'pending' AND e.status IN ('draft', 'published') ORDER BY e.created_at DESC`).bind(organizationId).all<EventRow>();
+  return rows.results.map(toStoredEvent);
+}
+
+/** Link/unlink an organization to an event (§6.1). Approval starts pending; never auto-approved. */
+export async function setEventOrganization(db: D1Database, eventId: string, organizationId: string, linked: boolean): Promise<EventAssociation[]> {
+  if (linked) {
+    await db.prepare(`INSERT OR IGNORE INTO event_organizations (event_id, organization_id, approval_status, created_at) VALUES (?, ?, 'pending', ?)`).bind(eventId, organizationId, now()).run();
+  } else {
+    await db.prepare(`DELETE FROM event_organizations WHERE event_id = ? AND organization_id = ?`).bind(eventId, organizationId).run();
+  }
+  const event = await getEventWithAssociations(db, eventId);
+  return event?.associations ?? [];
+}
+
+/** Edit draft fields after creation. Returns the updated event with associations. */
+export async function updateEvent(db: D1Database, eventId: string, patch: Partial<{
+  title: string; description: string | null; location: string | null; supportContact: string | null;
+  formId: string | null; startsAt: string; endsAt: string;
+  capacityMode: CapacityMode; capacity: number | null; tags: string[];
+}>, actorUserId?: string): Promise<StoredEventWithAssociations> {
+  const sets: Array<[string, unknown]> = [];
+  if (patch.title !== undefined) sets.push(["title = ?", patch.title.trim()]);
+  if (patch.description !== undefined) sets.push(["description = ?", patch.description?.trim() || null]);
+  if (patch.location !== undefined) sets.push(["location = ?", patch.location?.trim() || null]);
+  if (patch.supportContact !== undefined) sets.push(["support_contact = ?", patch.supportContact?.trim() || null]);
+  if (patch.formId !== undefined) sets.push(["form_id = ?", patch.formId]);
+  if (patch.startsAt !== undefined) sets.push(["starts_at = ?", patch.startsAt]);
+  if (patch.endsAt !== undefined) sets.push(["ends_at = ?", patch.endsAt]);
+  if (patch.capacityMode !== undefined) sets.push(["capacity_mode = ?", patch.capacityMode]);
+  if (patch.capacity !== undefined) sets.push(["capacity = ?", patch.capacity]);
+  if (sets.length) {
+    await db.prepare(`UPDATE events SET ${sets.map(([s]) => s).join(", ")}, updated_at = ? WHERE id = ?`).bind(...sets.map(([, v]) => v), now(), eventId).run();
+  }
+  if (patch.tags !== undefined) {
+    await db.prepare(`DELETE FROM event_tags WHERE event_id = ?`).bind(eventId).run();
+    for (const raw of patch.tags) {
+      const slug = normalizeTagSlug(raw);
+      if (!slug) continue;
+      const existing = await db.prepare(`SELECT id, slug FROM tags WHERE slug = ?`).bind(slug).first<TagRow>();
+      const id = existing?.id ?? newId();
+      if (!existing) await db.prepare(`INSERT INTO tags (id, slug, label, created_at) VALUES (?, ?, ?, ?)`).bind(id, slug, slug, now()).run();
+      await db.prepare(`INSERT OR IGNORE INTO event_tags (event_id, tag_id) VALUES (?, ?)`).bind(eventId, id).run();
+    }
+  }
+  if (actorUserId) await audit(db, actorUserId, "event.update", "event", eventId);
+  const updated = await getEventWithAssociations(db, eventId);
+  if (!updated) throw new Error("event not found");
+  return updated;
+}
+
+/** Publish only when fully approved; otherwise the blockers are returned. */
+export async function publishEvent(db: D1Database, eventId: string, actorUserId: string): Promise<StoredEventWithAssociations> {
+  const event = await getEventWithAssociations(db, eventId);
+  if (!event) throw new Error("event not found");
+  if (event.creatorUserId !== actorUserId) throw new Error("فقط سازنده فعالیت می‌تواند آن را منتشر کند.");
+  if (event.associations.length === 0) throw new Error("فعالیت باید دست‌کم به یک سازمان وابسته باشد.");
+  if (!event.associations.every((a) => a.approvalStatus === "approved")) throw new Error("انتشار نیازمند تأیید همه سازمان‌های وابسته است.");
+  await db.prepare(`UPDATE events SET status = 'published', updated_at = ? WHERE id = ?`).bind(now(), eventId).run();
+  await audit(db, actorUserId, "event.publish", "event", eventId);
+  return (await getEventWithAssociations(db, eventId))!;
+}
+
+/** Return a published event to draft (creator only). */
+export async function unpublishEvent(db: D1Database, eventId: string, actorUserId: string): Promise<StoredEventWithAssociations> {
+  const event = await getEventWithAssociations(db, eventId);
+  if (!event) throw new Error("event not found");
+  if (event.creatorUserId !== actorUserId) throw new Error("فقط سازنده فعالیت می‌تواند آن را به پیش‌نویس برگرداند.");
+  await db.prepare(`UPDATE events SET status = 'draft', updated_at = ? WHERE id = ?`).bind(now(), eventId).run();
+  await audit(db, actorUserId, "event.unpublish", "event", eventId);
+  return (await getEventWithAssociations(db, eventId))!;
+}
+
 /** Discovery (§6.4): published + not hidden + fully approved, OR-matched and ranked. */
 export async function searchDiscoverableEvents(db: D1Database, selectedTags: string[] = []): Promise<DiscoveredEvent<StoredEvent>[]> {
   const rows = await db.prepare(`SELECT * FROM events WHERE status = 'published' AND is_hidden = 0 ORDER BY starts_at ASC`).all<EventRow>();

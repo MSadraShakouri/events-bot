@@ -93,6 +93,73 @@ export const fa = {
     const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     return `<h3>👁️ پیش‌نمایش فرم</h3><p><b>${esc(title)}</b></p>${intro ? `<p>${esc(intro)}</p>` : ""}${lines.length ? lines.map((l) => `<p>${esc(l)}</p>`).join("") : `<p>${fa.formFieldsEmpty}</p>`}${outro ? `<p>${esc(outro)}</p>` : ""}`;
   },
+  // --- Phase 3: events, discovery, organizations ---
+  crumbEvents: "🏠 منو › ساخت فعالیت › فعالیت‌ها",
+  crumbFind: "🏠 منو › پیدا کردن فعالیت",
+  myEvents: "🎪 فعالیت‌های من",
+  createEvent: "➕ فعالیت جدید",
+  eventsEmpty: "هنوز فعالیتی نساخته‌اید. با «➕ فعالیت جدید» شروع کنید.",
+  eventCreated: (title: string) => `✅ فعالیت «${title}» ساخته شد.`,
+  eventAskTitle: "عنوان فعالیت را بنویسید (۲ تا ۱۲۰ کاراکتر):",
+  eventEditTitle: "✏️ عنوان فعالیت",
+  eventEditDesc: "✏️ توضیحات",
+  eventEditLocation: "✏️ مکان",
+  eventEditStart: "✏️ تاریخ شروع",
+  eventEditEnd: "✏️ تاریخ پایان",
+  eventEditCapacity: "✏️ ظرفیت",
+  eventEditTags: "✏️ برچسب‌ها",
+  eventEditSupport: "✏️ تماس پشتیبانی",
+  eventEditForm: "📝 فرم ثبت‌نام",
+  eventOrgs: "🏢 سازمان‌ها",
+  eventPublish: "🚀 انتشار",
+  eventUnpublish: "↩️ بازگشت به پیش‌نویس",
+  eventCancel: "🗑️ لغو فعالیت",
+  eventCancelConfirm: "🗑️ بله، لغو شود",
+  eventHide: "🙈 پنهان کردن",
+  eventRestore: "👁️ بازیابی",
+  eventAskDesc: "توضیحات فعالیت را بنویسید (حداکثر ۲۰۰۰ کاراکتر). برای خالی کردن «—»: ",
+  eventAskLocation: "مکان یا نقطهMeeting را بنویسید. برای خالی کردن «—»: ",
+  eventAskStart: "تاریخ شروع را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰):",
+  eventAskEnd: "تاریخ پایان را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۴:۰۰):",
+  eventAskCapacity: "ظرفیت را به صورت عدد بنویسید، یا «نامحدود»: ",
+  eventAskTags: "برچسب‌ها را با کاما بنویسید (مثلاً: ورزش، آموزشی). برای خالی کردن «—»: ",
+  eventAskSupport: "آیدی پشتیبانی را به شکل @username بنویسید. برای خالی کردن «—»: ",
+  eventSaved: "✅ ذخیره شد.",
+  eventOrgsTitle: "🏢 سازمان‌های وابسته را انتخاب کنید",
+  eventOrgsHint: "وابستگی یعنی فعالیت زیر نام این سازمان‌ها نمایش داده می‌شود؛ تأیید انتشار جداگانه لازم است.",
+  eventOrgPending: (n: number) => `⏳ در انتظار تأیید: ${n}`,
+  eventNoOrgs: "فعالیت باید دست‌کم به یک سازمان وابسته باشد.",
+  eventPublishBlocked: (why: string) => `انتشار ممکن نیست: ${why}`,
+  eventPublished: "🚀 فعالیت منتشر شد و در جستجو نمایش داده می‌شود.",
+  eventUnpublished: "فعالیت به پیش‌نویس برگشت.",
+  eventCancelled: "🗑️ فعالیت لغو شد.",
+  findTitle: "🔍 فعالیت‌های قابل ثبت‌نام",
+  findEmpty: "در حال حاضر فعالیتی منتشر نشده است. 🙏",
+  findTagsTitle: "برچسب‌ها:",
+  findClearTags: "❌ پاک کردن فیلتر",
+  eventDetailRegister: "📝 مشاهده فرم ثبت‌نام",
+  eventFormEmpty: "این فعالیت هنوز فرمی ندارد.",
+  eventRegisterSoon: "ثبت‌نام در فاز بعد فعال می‌شود. 🙏",
+  orgCreate: "🏢 ساخت سازمان",
+  myOrgs: "🏢 سازمان‌های من",
+  orgAskName: "نام سازمان را بنویسید (حداکثر ۱۲۰ کاراکتر):",
+  orgCreated: (name: string) => `✅ سازمان «${name}» ساخته شد و شما ادمین آن هستید.`,
+  orgEmpty: "هنوز سازمانی نساخته‌اید و عضو سازمانی نیستید.",
+  orgPendingTitle: "⏳ درخواست‌های انتشار",
+  orgPendingEmpty: "درخواستی برای انتشار ندارید. ✅",
+  orgApprove: "✅ تأیید",
+  orgReject: "❌ رد",
+  orgDecided: "✅ تصمیم شما ثبت شد.",
+  orgRoleAdmin: "ادمین",
+  orgRoleRep: "نماینده",
+  approvalPending: "⏳ در انتظار",
+  approvalApproved: "✅ تأییدشده",
+  approvalRejected: "❌ ردشده",
+  capacityUnlimited: "نامحدود",
+  statusDraft: "پیش‌نویس",
+  statusPublished: "منتشرشده",
+  statusCancelled: "لغوشده",
+  statusHidden: "پنهان",
   fieldListEmpty: "هنوز سوالی به این فرم اضافه نشده است.",
   saveValue: (key: string, value: string) => `«${key}» به «${value}» به‌روزرسانی شد.`,
   backToMenu: "🏠 بازگشت به منو",
@@ -183,6 +250,26 @@ export const cb = {
   formFieldDeleteConfirm: "fmvd",
   formFieldsBack: "flb",
   formMetaEdit: "fem",
+  eventHome: "eh",
+  eventDetail: "ed",
+  eventCreate: "ec",
+  myEvents: "em",
+  eventEdit: "ee",
+  eventOrgs: "eo",
+  eventOrgToggle: "eot",
+  eventPublish: "ep",
+  eventUnpublish: "eu",
+  eventCancelConfirm: "ecc",
+  eventHide: "ehi",
+  eventRestore: "er",
+  orgCreate: "oc",
+  myOrgs: "mo",
+  orgHome: "oh",
+  orgApprove: "oa",
+  orgReject: "or",
+  tagToggle: "tg",
+  findClearTags: "fct",
+  findBack: "fb2",
   fieldTypeValue: "ftv",
   fieldRequired: "frq",
   fieldAdd: "ffa",
@@ -209,6 +296,25 @@ export type ParsedCallback =
   | { kind: "formFieldMove"; action: "up" | "down" | "first" | "last" | "delete"; stableKey: string }
   | { kind: "formFieldDeleteConfirm"; stableKey: string }
   | { kind: "formMetaEdit"; which: "title" | "intro" | "outro"; formId: string }
+  | { kind: "eventHome"; eventId: string }
+  | { kind: "eventDetail"; eventId: string }
+  | { kind: "eventEdit"; which: string; eventId: string }
+  | { kind: "eventOrgs"; eventId: string }
+  | { kind: "eventOrgToggle"; eventId: string; orgId: string }
+  | { kind: "eventCreate" }
+  | { kind: "eventPublish"; eventId: string }
+  | { kind: "eventUnpublish"; eventId: string }
+  | { kind: "eventCancelConfirm"; eventId: string }
+  | { kind: "eventHide"; eventId: string }
+  | { kind: "eventRestore"; eventId: string }
+  | { kind: "orgCreate" }
+  | { kind: "myEvents" }
+  | { kind: "myOrgs" }
+  | { kind: "findClearTags" }
+  | { kind: "orgHome"; orgId: string }
+  | { kind: "orgApprove"; eventId: string; orgId: string }
+  | { kind: "orgReject"; eventId: string; orgId: string }
+  | { kind: "tagToggle"; slug: string }
   | { kind: "ticketResolve"; decision: "approve" | "reject"; ticketId: string }
   | { kind: "profileField"; key: string }
   | { kind: "profileChoice"; key: string; value: string }
@@ -252,6 +358,39 @@ export function parseCallback(data: string): ParsedCallback {
   const formField = data.match(/^fmo:([a-z][a-z0-9_]*)$/);
   if (formField) return { kind: "formField", stableKey: formField[1]! };
   if (data === cb.formFieldsBack) return { kind: "formFieldsBack" };
+  const eventHome = data.match(new RegExp(`^${cb.eventHome}:(${UUID_RE})$`));
+  if (eventHome) return { kind: "eventHome", eventId: eventHome[1]! };
+  const eventDetail = data.match(new RegExp(`^${cb.eventDetail}:(${UUID_RE})$`));
+  if (eventDetail) return { kind: "eventDetail", eventId: eventDetail[1]! };
+  const eventEdit = data.match(new RegExp(`^${cb.eventEdit}:([a-z_]+):(${UUID_RE})$`));
+  if (eventEdit) return { kind: "eventEdit", which: eventEdit[1]!, eventId: eventEdit[2]! };
+  const eventOrgs = data.match(new RegExp(`^${cb.eventOrgs}:(${UUID_RE})$`));
+  if (eventOrgs) return { kind: "eventOrgs", eventId: eventOrgs[1]! };
+  const orgApprove = data.match(new RegExp(`^${cb.orgApprove}:(${UUID_RE}):(${UUID_RE})$`));
+  if (orgApprove) return { kind: "orgApprove", eventId: orgApprove[1]!, orgId: orgApprove[2]! };
+  const orgReject = data.match(new RegExp(`^${cb.orgReject}:(${UUID_RE}):(${UUID_RE})$`));
+  if (orgReject) return { kind: "orgReject", eventId: orgReject[1]!, orgId: orgReject[2]! };
+  const orgHome = data.match(new RegExp(`^${cb.orgHome}:(${UUID_RE})$`));
+  if (orgHome) return { kind: "orgHome", orgId: orgHome[1]! };
+  const tagToggle = data.match(new RegExp(`^${cb.tagToggle}:([a-z0-9_\u0600-\u06FF-]+)$`));
+  if (tagToggle) return { kind: "tagToggle", slug: tagToggle[1]! };
+  const publishC = data.match(new RegExp(`^${cb.eventPublish}:(${UUID_RE})$`));
+  if (publishC) return { kind: "eventPublish", eventId: publishC[1]! };
+  const unpublishC = data.match(new RegExp(`^${cb.eventUnpublish}:(${UUID_RE})$`));
+  if (unpublishC) return { kind: "eventUnpublish", eventId: unpublishC[1]! };
+  const cancelC = data.match(new RegExp(`^${cb.eventCancelConfirm}:(${UUID_RE})$`));
+  if (cancelC) return { kind: "eventCancelConfirm", eventId: cancelC[1]! };
+  const hideC = data.match(new RegExp(`^${cb.eventHide}:(${UUID_RE})$`));
+  if (hideC) return { kind: "eventHide", eventId: hideC[1]! };
+  const restoreC = data.match(new RegExp(`^${cb.eventRestore}:(${UUID_RE})$`));
+  if (restoreC) return { kind: "eventRestore", eventId: restoreC[1]! };
+  const orgToggle = data.match(new RegExp(`^${cb.eventOrgToggle}:(${UUID_RE}):(${UUID_RE})$`));
+  if (orgToggle) return { kind: "eventOrgToggle", eventId: orgToggle[1]!, orgId: orgToggle[2]! };
+  if (data === cb.eventCreate) return { kind: "eventCreate" };
+  if (data === cb.orgCreate) return { kind: "orgCreate" };
+  if (data === cb.myEvents) return { kind: "myEvents" };
+  if (data === cb.myOrgs) return { kind: "myOrgs" };
+  if (data === cb.findClearTags) return { kind: "findClearTags" };
   if (data === cb.createForm) return { kind: "createForm" };
   if (data === cb.myForms) return { kind: "myForms" };
   if (data === cb.fieldType) return { kind: "fieldType" };
