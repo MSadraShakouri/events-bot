@@ -310,6 +310,8 @@ export const fa = {
   annPickSegment: "به کدام گروه پیام بدهم؟",
   annAskText: "متن پیام را بنویسید:",
   annSent: (n: number) => `📣 پیام برای ${n} نفر ارسال شد.`,
+  annSend: "📤 ارسال پیام",
+  annSendPreview: "پیش‌نمایش؛ اگر درست است ارسال کنید.",
   seg_started: "شروع‌کنندگان",
   seg_submitted: "ثبت‌کنندگان",
   seg_awaiting_review: "در صف بررسی",
@@ -328,6 +330,9 @@ export const fa = {
   fbSkip: "⏭️ رد کردن",
   fbSaved: "🙏 ممنون که نظرتان را گفتید!",
   repsApply: "🏢 درخواست نمایندگی",
+  repsApplyPanel: "🏢 درخواست نمایندگی",
+  repsRoleQuestion: "برای چه نقشی درخواست می‌دهید؟",
+  repDecided: "تصمیم درباره درخواست شما ثبت شد.",
   repsApplyTitle: "درخواست نمایندگی / ادمین سازمان",
   repsAskPosition: "سمت شما در سازمان چیست؟ (اختیاری)",
   repsAskReason: "دلیل درخواست را بنویسید:",
@@ -347,6 +352,32 @@ export const fa = {
   reminderTitle: "⏰ یادآوری رویداد",
   reminderAskText: "متن یادآوری را بنویسید:",
   reminderAskWhen: "ساعت یادآوری را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۸ ۰۹:۰۰):",
+  abReminder: "📝 هنوز فرم ثبت‌نام را کامل نکرده‌اید. اگر هنوز می‌خواهید ادامه دهید، همین‌جا ادامه‌اش بدهید:",
+  abResume: "▶️ ادامه فرم",
+  commTitle: "💬 ارتباطات و پرداخت",
+  outcomesTitle: "📣 اطلاع‌رسانی نتایج",
+  outcomesAuto: "خودکار ارسال شود",
+  outcomesAsk: "هنگام نتیجه از من بپرس",
+  outcomesSet: "✅ تنظیم اطلاع‌رسانی ذخیره شد.",
+  refundNone: "بدون استرداد",
+  refundAlways: "استرداد همیشه",
+  refundMin: "استرداد در صورت حداقل شرکت‌کننده",
+  refundAskThreshold: "حداقل چند شرکت‌کننده تا استرداد انجام شود؟",
+  paySettings: "💳 تنظیمات پرداخت",
+  payAskAmount: "مبلغ/متن پرداخت را بنویسید (مثلاً: ۵۰ هزار تومان):",
+  payAskDestination: "مقصد پرداخت را بنویسید (شماره کارت یا آیدی):",
+  payAskInstructions: "دستور پرداخت را بنویسید:",
+  paySaved: "✅ تنظیم پرداخت ذخیره شد.",
+  payPlacementSet: "جایگاه پرداخت را انتخاب کنید:",
+  payPlacementNone: "بدون پرداخت",
+  payPlacementBefore: "پرداخت پیش از بررسی",
+  payPlacementAfter: "پرداخت پس از تأیید",
+  payPlacementSaved: "✅ جایگاه پرداخت ذخیره شد.",
+  eventCancelledNotice: "🗑️ این رویداد لغو شد. درخواست / پرداخت شما در ادامه راهنمایی می‌شود.",
+  awaitReceiptShort: "رسید را بفرستید.",
+  fbSched: "📩 درخواست نظر پس از رویداد",
+  fbSchedDone: "✅ درخواست نظر زمان‌بندی شد.",
+  rescheduleNotice: "🗓️ تاریخ/ساعت این رویداد تغییر کرد. درخواست شما سر جایش است.",
   reminderScheduled: "⏰ یادآوری تنظیم شد.",
   reminderAskPref: "برای یادآوری‌ها چه سیاستی باشد؟",
   reminderPrefAuto: "خودکار ارسال شود",
@@ -539,6 +570,23 @@ export const cb = {
   reminderPrefOff: "rpo2",
   reminderSend: "rms",
   noticeSend: "nse",
+  outcomesAuto: "oca",
+  outcomesAsk: "ocq",
+  refundNone: "rfn",
+  refundAlways: "rfa",
+  refundMin: "rfm",
+  paySettings: "pys",
+  payAmount: "pya",
+  payDestination: "pyd",
+  payInstructions: "pyi",
+  payPlacementNone: "ppn",
+  payPlacementBefore: "ppb",
+  payPlacementAfter: "ppa",
+  payPlacement: "ppl",
+  commConfig: "coc",
+  fbSched: "fbs2",
+  resched: "rsc",
+
   noticeHold: "nho",
 
   eventFaqs: "efa",
@@ -658,7 +706,7 @@ export type ParsedCallback =
   | { kind: "fbRate"; rating: number }
   | { kind: "fbAgain"; yes: boolean }
   | { kind: "fbSkip" }
-  | { kind: "repsApply"; orgId: string }
+  | { kind: "repsApply"; orgId: string; role?: "admin" | "representative" }
   | { kind: "repApprove"; applicationId: string }
   | { kind: "repReject"; applicationId: string }
   | { kind: "ownerPanel" }
@@ -670,6 +718,16 @@ export type ParsedCallback =
   | { kind: "reminderSend"; eventId: string }
   | { kind: "noticeSend"; applicationId: string }
   | { kind: "noticeHold"; applicationId: string }
+  | { kind: "outcomes"; pref: "auto" | "ask" }
+  | { kind: "refundRule"; rule: "none" | "always" | "min_participants" }
+  | { kind: "paySettings"; eventId: string }
+  | { kind: "payAmount" }
+  | { kind: "payDestination" }
+  | { kind: "payInstructions" }
+  | { kind: "payPlacement"; placement: "none" | "before_review" | "after_acceptance" }
+  | { kind: "commConfig"; eventId: string }
+  | { kind: "fbSched"; eventId: string }
+  | { kind: "resched"; eventId: string }
   | { kind: "eventFaqs"; eventId: string }
   | { kind: "eventFaqAdd" }
   | { kind: "eventFaqDelete"; faqId: string }
@@ -851,8 +909,8 @@ export function parseCallback(data: string): ParsedCallback {
   if (data === cb.fbAgainYes) return { kind: "fbAgain", yes: true };
   if (data === cb.fbAgainNo) return { kind: "fbAgain", yes: false };
   if (data === cb.fbSkip) return { kind: "fbSkip" };
-  const repsApply = data.match(new RegExp(`^${cb.repsApply}:(${UUID_RE})$`));
-  if (repsApply) return { kind: "repsApply", orgId: repsApply[1]! };
+  const repsApply = data.match(new RegExp(`^${cb.repsApply}:(${UUID_RE})(?::(admin|representative))?$`));
+  if (repsApply) return { kind: "repsApply", orgId: repsApply[1]!, ...(repsApply[2] ? { role: repsApply[2] as "admin" | "representative" } : {}) };
   const repApprove = data.match(new RegExp(`^${cb.repApprove}:(${UUID_RE})$`));
   if (repApprove) return { kind: "repApprove", applicationId: repApprove[1]! };
   const repReject = data.match(new RegExp(`^${cb.repReject}:(${UUID_RE})$`));
@@ -873,6 +931,25 @@ export function parseCallback(data: string): ParsedCallback {
   if (noticeSend) return { kind: "noticeSend", applicationId: noticeSend[1]! };
   const noticeHold = data.match(new RegExp(`^${cb.noticeHold}:(${UUID_RE})$`));
   if (noticeHold) return { kind: "noticeHold", applicationId: noticeHold[1]! };
+  if (data === cb.outcomesAuto) return { kind: "outcomes", pref: "auto" };
+  if (data === cb.outcomesAsk) return { kind: "outcomes", pref: "ask" };
+  if (data === cb.refundNone) return { kind: "refundRule", rule: "none" };
+  if (data === cb.refundAlways) return { kind: "refundRule", rule: "always" };
+  if (data === cb.refundMin) return { kind: "refundRule", rule: "min_participants" };
+  const paySettings = data.match(new RegExp(`^${cb.paySettings}:(${UUID_RE})$`));
+  if (paySettings) return { kind: "paySettings", eventId: paySettings[1]! };
+  if (data === cb.payAmount) return { kind: "payAmount" };
+  if (data === cb.payDestination) return { kind: "payDestination" };
+  if (data === cb.payInstructions) return { kind: "payInstructions" };
+  if (data === cb.payPlacementNone) return { kind: "payPlacement", placement: "none" };
+  if (data === cb.payPlacementBefore) return { kind: "payPlacement", placement: "before_review" };
+  if (data === cb.payPlacementAfter) return { kind: "payPlacement", placement: "after_acceptance" };
+  const commConfig = data.match(new RegExp(`^${cb.commConfig}:(${UUID_RE})$`));
+  if (commConfig) return { kind: "commConfig", eventId: commConfig[1]! };
+  const fbSched = data.match(new RegExp(`^${cb.fbSched}:(${UUID_RE})$`));
+  if (fbSched) return { kind: "fbSched", eventId: fbSched[1]! };
+  const resched = data.match(new RegExp(`^${cb.resched}:(${UUID_RE})$`));
+  if (resched) return { kind: "resched", eventId: resched[1]! };
   if (data === cb.orgMemberRoleRep) return { kind: "orgMemberRole", role: "representative" };
   const tagToggle = data.match(/^tg:(\d{1,3})$/);
   if (tagToggle) return { kind: "tagToggle", index: Number(tagToggle[1]) };

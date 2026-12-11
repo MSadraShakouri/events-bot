@@ -15,6 +15,7 @@
       "migrations_dir": "migrations"
     }
   ],
+  "triggers": { "crons": ["*/15 * * * *"] },
   "vars": {
     "BOT_USERNAME": "KhuEventsBot",
     "OWNER_TELEGRAM_ID": "5187438119"

@@ -88,6 +88,14 @@ export function eventHomeKeyboard(eventId: string, opts: { published?: boolean; 
       { label: fa.csvExportBtn, callbackData: `${cb.csvExport}:${eventId}` },
     ],
     [
+      { label: fa.commTitle, callbackData: `${cb.commConfig}:${eventId}` },
+      { label: fa.paySettings, callbackData: `${cb.paySettings}:${eventId}` },
+    ],
+    [
+      { label: fa.reminderTitle, callbackData: `${cb.reminderAsk}:${eventId}` },
+      { label: fa.fbSched, callbackData: `${cb.fbSched}:${eventId}` },
+    ],
+    [
       { label: `📌 ${fa.eventEditTitle}`, callbackData: `${cb.eventEdit}:title:${eventId}` },
       ed("📄", fa.eventEditDesc, "description"),
     ],
@@ -588,6 +596,16 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "reminderSend":
     case "noticeSend":
     case "noticeHold":
+    case "outcomes":
+    case "refundRule":
+    case "paySettings":
+    case "payAmount":
+    case "payDestination":
+    case "payInstructions":
+    case "payPlacement":
+    case "commConfig":
+    case "fbSched":
+    case "resched":
       return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.myForms), keyboard: formsKeyboard() }];
     case "unknown":
       return [{ chatId: cq.chatId, text: fa.unknownCommand, keyboard: mainMenuKeyboard() }];

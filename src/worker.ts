@@ -6,9 +6,9 @@ import { createLinkCode, consumeLinkCode, unlinkAccount } from "./db/link";
 import { createTicket, getTicket, approveTicketMove, rejectTicket } from "./db/tickets";
 import { TelegramClient, mainMenuKeyboard, type BotClient, type TelegramUpdate } from "./platforms/telegram/client";
 import { BaleClient } from "./platforms/bale/client";
-import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, formsKeyboard, fieldTypeKeyboard, formHomeKeyboard, profileFieldPickerKeyboard, FLOW_PROFILE, FLOW_RECOVERY, FLOW_FORM_BUILDER, FLOW_EVENT_BUILDER, FLOW_ORG_BUILDER, FLOW_DISCOVERY, FLOW_REGISTRATION, FORM_FIELD_TYPES, eventHomeKeyboard, eventFormsKeyboard, tagFilterKeyboard, eventOrgsKeyboard } from "./core/handlers";
+import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, formsKeyboard, fieldTypeKeyboard, formHomeKeyboard, profileFieldPickerKeyboard, FLOW_PROFILE, FLOW_RECOVERY, FLOW_FORM_BUILDER, FLOW_EVENT_BUILDER, FLOW_ORG_BUILDER, FLOW_DISCOVERY, FLOW_REGISTRATION, FLOW_FEEDBACK, FORM_FIELD_TYPES, eventHomeKeyboard, eventFormsKeyboard, tagFilterKeyboard, eventOrgsKeyboard } from "./core/handlers";
 import { isFinishedOrArchived, jalaliToIso, isoToJalali, jalaliPartsNeedConfirmation, normalizeSupportContact, parseJalaliDateTime } from "./core/events";
-import { createEvent, getEventWithAssociations, getOrganizationRole, listEventsForUser, listOrganizations, listOrganizationsForUser, listPublishedEventsByOrganization, listTags, listPendingApprovals, setEventOrganization, updateEvent, publishEvent, unpublishEvent, cancelEvent, setEventHidden, decideAssociation, createOrganization, addOrganizationMember, searchDiscoverableEvents, isEventOperator, listEventCoOrganizers, addEventCoOrganizer, removeEventCoOrganizer, listEventFaqs, addEventFaq, deleteEventFaq, listOrganizationMembers, addOrganizationMemberByActor, removeOrganizationMember, type StoredEventWithAssociations } from "./db/events";
+import { createEvent, getEventWithAssociations, getOrganizationRole, listEventsForUser, listOrganizations, listOrganizationsForUser, listPublishedEventsByOrganization, listTags, listPendingApprovals, setEventOrganization, updateEvent, publishEvent, unpublishEvent, cancelEvent, setEventHidden, decideAssociation, createOrganization, addOrganizationMember, searchDiscoverableEvents, updatePaymentPlacement, isEventOperator, listEventCoOrganizers, addEventCoOrganizer, removeEventCoOrganizer, listEventFaqs, addEventFaq, deleteEventFaq, listOrganizationMembers, addOrganizationMemberByActor, removeOrganizationMember, type StoredEventWithAssociations } from "./db/events";
 import { FIELD_BY_KEY, ORDERED_FIELDS, displayValue, canonicalPhone, parseBirthday, toLatinDigits, toPersianDigits } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
 import { createForm, createFormVersion, getFormWithDefinition, listFormsByCreator, listFormsByEvent, updateFormMeta } from "./db/forms";
@@ -17,7 +17,7 @@ import { durationCoversKeyboard, eventDatesKeyboard, eventDurationKeyboard, fiel
 import { PLATFORM_LABEL_FA, otherPlatform, type Platform } from "./core/types";
 import type { IncomingCallback, IncomingMessage, OutgoingMessage } from "./core/types";
 import { evaluateEligibility, type AppStatus } from "./core/applications";
-import { getApplication, getOrCreateDraft, getApplicationById, listApplicationsForUser, listApplicationsByEvent, listReviewQueue, saveAnswer, saveReusedAnswer, submitApplication, decideApplication, promoteWaitlisted, withdrawApplication, cancelOwnApplication, addCriterion, listCriteria, removeCriterion, eventSeatInfo, getPayment, submitReceipt, verifyPayment, getRefund, createRefundIfNeeded, advanceRefund, getAttendance, markAttendance, getCommConfig, updateCommConfig, listAttendedUserIds, createAnnouncement, getFeedback, saveFeedback, recordApplicationFile, listApplicationFiles, getProfileForCriteria, type StoredApplication } from "./db/applications";
+import { getApplication, getOrCreateDraft, getApplicationById, listApplicationsForUser, listApplicationsByEvent, listReviewQueue, saveAnswer, saveReusedAnswer, submitApplication, decideApplication, promoteWaitlisted, withdrawApplication, cancelOwnApplication, addCriterion, listCriteria, removeCriterion, eventSeatInfo, listDueMessages, markMessageSent, scheduleMessage, createRepApplication, listRepApplications, decideRepApplication, getPayment, submitReceipt, verifyPayment, getRefund, createRefundIfNeeded, advanceRefund, getAttendance, markAttendance, getCommConfig, updateCommConfig, listAttendedUserIds, createAnnouncement, getFeedback, saveFeedback, recordApplicationFile, listApplicationFiles, getProfileForCriteria, type StoredApplication } from "./db/applications";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -75,11 +75,15 @@ async function editOrSend(
 /** Single panel: profile text + its keyboard in ONE message (never two). */
 async function profilePanel(env: Env, chatId: string, userId: string): Promise<OutgoingMessage> {
   const profile = await getProfile(env.DB, userId);
+  const keyboard = profileMenuKeyboard() ?? [];
+  if (env.OWNER_TELEGRAM_ID && userId === env.OWNER_TELEGRAM_ID) {
+    keyboard.splice(1, 0, [{ label: fa.ownerPanel, callbackData: cb.ownerPanel }]);
+  }
   return {
     chatId,
     text: fa.crumbLine(fa.crumbInfo, profileViewText(profile)),
     html: fa.crumbLineHtml(fa.crumbInfo, profileViewHtml(profile)),
-    keyboard: profileMenuKeyboard(),
+    keyboard,
   };
 }
 
@@ -327,15 +331,37 @@ async function eventHomePanel(env: Env, chatId: string, userId: string, eventId:
   };
 }
 
-async function eventDetailPanel(env: Env, chatId: string, eventId: string): Promise<OutgoingMessage | null> {
+async function eventDetailPanel(env: Env, chatId: string, eventId: string, viewerUserId?: string): Promise<OutgoingMessage | null> {
   const e = await getEventWithAssociations(env.DB, eventId);
   if (!e) return null;
+  let proofText = "";
+  let proofHtml = "";
+  if (viewerUserId) {
+    try {
+      const { socialProofCount } = await import("./core/applications");
+      const myApps = await listApplicationsForUser(env.DB, viewerUserId);
+      const myEvents = [...new Set(myApps.filter((a) => a.status === "confirmed" || a.status === "approved").map((a) => a.eventId).filter((id) => id !== eventId))];
+      if (myEvents.length > 0) {
+        const map = new Map<string, Set<string>>();
+        for (const mid of myEvents) {
+          const apps = await listApplicationsByEvent(env.DB, mid);
+          map.set(mid, new Set(apps.filter((a) => ["confirmed", "approved", "submitted"].includes(a.status)).map((a) => a.userId)));
+        }
+        const thisApplicants = new Set((await listApplicationsByEvent(env.DB, eventId)).map((a) => a.userId));
+        const n = socialProofCount(myEvents, map, thisApplicants);
+        if (n >= 2) {
+          proofText = `\n\n${fa.socialProof(n)}`;
+          proofHtml = `<p>${fa.socialProof(n)}</p>`;
+        }
+      }
+    } catch { proofText = ""; proofHtml = ""; }
+  }
   const faqText = e.faqs.length ? `\n\n${fa.eventFaqs}\n${e.faqs.map((f) => `❓ ${f.question}\n${f.answer}`).join("\n\n")}` : "";
   const faqHtml = e.faqs.length ? `<h3>${fa.eventFaqs}</h3>${e.faqs.map((f) => `<p><b>❓ ${escHtml(f.question)}</b></p><p>${escHtml(f.answer)}</p>`).join("")}` : "";
   return {
     chatId,
-    text: fa.crumbLine(fa.crumbFind, `${eventSummaryText(e)}${faqText}`),
-    html: fa.crumbLineHtml(fa.crumbFind, `${eventSummaryHtml(e)}${faqHtml}`),
+    text: fa.crumbLine(fa.crumbFind, `${eventSummaryText(e)}${faqText}${proofText}`),
+    html: fa.crumbLineHtml(fa.crumbFind, `${eventSummaryHtml(e)}${faqHtml}${proofHtml}`),
     keyboard: [[{ label: fa.eventDetailRegister, callbackData: `${cb.eventRegister}:${eventId}` }], [{ label: fa.back, callbackData: cb.find }]],
   };
 }
@@ -399,9 +425,30 @@ async function orgHomePanel(env: Env, chatId: string, userId: string, orgId: str
   if (!org) return null;
   const myRole = await getOrganizationRole(env.DB, orgId, userId);
   if (!myRole) return null;
+  if (!myRole) {
+    return {
+      chatId,
+      text: fa.crumbLine(fa.crumbInfo, `${org.name}\n\n${fa.repsApplyPanel}`),
+      html: fa.crumbLineHtml(fa.crumbInfo, `<h3>🏢 ${escHtml(org.name)}</h3><p>${fa.repsApplyPanel}</p>`),
+      keyboard: [
+        [{ label: fa.orgRoleAdmin, callbackData: `${cb.repsApply}:${orgId}:admin` }],
+        [{ label: fa.orgRoleRep, callbackData: `${cb.repsApply}:${orgId}:representative` }],
+        [{ label: fa.back, callbackData: cb.myOrgs }],
+      ],
+    };
+  }
   const pending = await listPendingApprovals(env.DB, orgId);
   const published = await listPublishedEventsByOrganization(env.DB, orgId);
+  const repApps = myRole === "admin" ? await listRepApplications(env.DB, orgId) : [];
   const rows: OutgoingMessage["keyboard"] = [];
+  for (const app of repApps) {
+    const label = await applicantLabel(env.DB, app.requesterUserId);
+    rows.push([
+      { label: `📥 ${label} — ${app.targetRole === "admin" ? fa.orgRoleAdmin : fa.orgRoleRep}`, callbackData: `${cb.orgHome}:${orgId}` },
+      { label: fa.repApprove, callbackData: `${cb.repApprove}:${app.id}`, style: "success" },
+      { label: fa.repReject, callbackData: `${cb.repReject}:${app.id}`, style: "danger" },
+    ]);
+  }
   for (const e of pending) {
     rows.push([{ label: `⏳ ${e.title}`, callbackData: `${cb.eventDetail}:${e.id}` }]);
     rows.push([{ label: fa.orgApprove, callbackData: `${cb.orgApprove}:${e.id}`, style: "success" as const }, { label: fa.orgReject, callbackData: `${cb.orgReject}:${e.id}`, style: "danger" as const }]);
@@ -1077,6 +1124,335 @@ async function advanceRegistration(
   return false;
 }
 
+// ============================================================================
+// Communication, payments, refunds, reminders, announcements, feedback,
+// CSV export, recommendations, rep applications, owner panel, inbox
+// (PLAN §9, §12, §14, §16, §17, §6.5).
+// ============================================================================
+
+const REFUND_LABEL: Record<string, string> = { none: fa.refundNone, always: fa.refundAlways, min_participants: fa.refundMin };
+const SEGMENT_LABEL: Record<string, string> = {
+  started: fa.seg_started, submitted: fa.seg_submitted, awaiting_review: fa.seg_awaiting_review,
+  approved: fa.seg_approved, confirmed: fa.seg_confirmed, waitlisted: fa.seg_waitlisted,
+  cancelled: fa.seg_cancelled, attended: fa.seg_attended,
+};
+const SEGMENTS = ["started", "submitted", "awaiting_review", "approved", "confirmed", "waitlisted", "cancelled", "attended"];
+
+/** Send a plain message to a person on every linked platform (§12.4 direct). */
+async function sendToUser(env: Env, userId: string, text: string, keyboard?: OutgoingMessage["keyboard"]): Promise<void> {
+  const accounts = await getLinkedAccounts(env.DB, userId);
+  for (const acc of accounts) {
+    const c = makeClient(env, acc.platform as Platform);
+    if (c) await c.sendMessage({ chatId: acc.platformUserId, text, keyboard }).catch(() => undefined);
+  }
+}
+
+/** Comm + payment + refund configuration hub (§12, §9.2). */
+async function commConfigPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
+  const ev = await eventOperatorPanelGate(env, eventId, userId);
+  if (!ev) return null;
+  const cfg = await getCommConfig(env.DB, eventId);
+  const payment = ev.paymentPlacement === "none" ? fa.payPlacementNone : ev.paymentPlacement === "before_review" ? fa.payPlacementBefore : fa.payPlacementAfter;
+  const refundLine = cfg.refundRule === "min_participants" ? `${REFUND_LABEL[cfg.refundRule]} (${toPersianDigits(String(cfg.refundThreshold ?? 0))})` : REFUND_LABEL[cfg.refundRule]!;
+  const lines = [
+    `${fa.outcomesTitle}: ${cfg.outcomeNotices === "auto" ? fa.outcomesAuto : fa.outcomesAsk}`,
+    `${fa.reminderTitle}: ${cfg.reminders === "auto" ? fa.reminderPrefAuto : cfg.reminders === "ask" ? fa.reminderPrefAsk : fa.reminderPrefOff}`,
+    `${fa.refundTitle}: ${refundLine}`,
+    `${fa.paySettings}: ${payment}${cfg.paymentAmountText ? ` — ${cfg.paymentAmountText}` : ""}`,
+  ];
+  const rows: OutgoingMessage["keyboard"] = [
+    [{ label: `${fa.outcomesAuto}${cfg.outcomeNotices === "auto" ? " ✅" : ""}`, callbackData: cb.outcomesAuto }, { label: `${fa.outcomesAsk}${cfg.outcomeNotices === "ask" ? " ✅" : ""}`, callbackData: cb.outcomesAsk }],
+    [
+      { label: `${fa.reminderPrefAuto}${cfg.reminders === "auto" ? " ✅" : ""}`, callbackData: cb.reminderPrefAuto },
+      { label: `${fa.reminderPrefAsk}${cfg.reminders === "ask" ? " ✅" : ""}`, callbackData: cb.reminderPrefAsk },
+      { label: `${fa.reminderPrefOff}${cfg.reminders === "off" ? " ✅" : ""}`, callbackData: cb.reminderPrefOff },
+    ],
+    [
+      { label: `${fa.refundNone}${cfg.refundRule === "none" ? " ✅" : ""}`, callbackData: cb.refundNone },
+      { label: `${fa.refundAlways}${cfg.refundRule === "always" ? " ✅" : ""}`, callbackData: cb.refundAlways },
+      { label: `${fa.refundMin}${cfg.refundRule === "min_participants" ? " ✅" : ""}`, callbackData: cb.refundMin },
+    ],
+    [{ label: fa.paySettings, callbackData: `${cb.paySettings}:${eventId}` }],
+    [{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }],
+  ];
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbEvents, `${fa.commTitle}\n\n${lines.join("\n")}`),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.commTitle}</h3>${lines.map((l) => `<p>${escHtml(l)}</p>`).join("")}`),
+    keyboard: rows,
+  };
+}
+
+/** Payment configuration (§9): placement, amount, destination, instructions. */
+async function paySettingsPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
+  const ev = await eventOperatorPanelGate(env, eventId, userId);
+  if (!ev) return null;
+  const cfg = await getCommConfig(env.DB, eventId);
+  const lines = [
+    `${fa.payPlacementSet}: ${ev.paymentPlacement === "none" ? fa.payPlacementNone : ev.paymentPlacement === "before_review" ? fa.payPlacementBefore : fa.payPlacementAfter}`,
+    `مبلغ: ${cfg.paymentAmountText ?? fa.noValueYet}`,
+    `مقصد: ${cfg.paymentDestination ?? fa.noValueYet}`,
+  ];
+  const rows: OutgoingMessage["keyboard"] = [
+    [
+      { label: fa.payPlacementNone, callbackData: cb.payPlacementNone },
+      { label: fa.payPlacementBefore, callbackData: cb.payPlacementBefore },
+      { label: fa.payPlacementAfter, callbackData: cb.payPlacementAfter },
+    ],
+    [{ label: fa.payAskAmount, callbackData: cb.payAmount }],
+    [{ label: fa.payAskDestination, callbackData: cb.payDestination }],
+    [{ label: fa.payAskInstructions, callbackData: cb.payInstructions }],
+    [{ label: fa.back, callbackData: `${cb.commConfig}:${eventId}` }],
+  ];
+  return { chatId, text: fa.crumbLine(fa.crumbEvents, `${fa.paySettings}\n\n${lines.join("\n")}`), html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.paySettings}</h3>${lines.map((l) => `<p>${escHtml(l)}</p>`).join("")}`), keyboard: rows };
+}
+
+/** Announcement composer (§12.1/§12.4): pick segment → text → fan-out. */
+async function announcePanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
+  const ev = await eventOperatorPanelGate(env, eventId, userId);
+  if (!ev) return null;
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (let i = 0; i < SEGMENTS.length; i += 2) {
+    const pair = SEGMENTS.slice(i, i + 2).map((seg) => ({ label: SEGMENT_LABEL[seg]!, callbackData: `${cb.annSegment}:${seg}` }));
+    rows.push(pair);
+  }
+  rows.push([{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]);
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbEvents, `${fa.annTitle}\n\n${fa.annPickSegment}`),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.annTitle}</h3><p>${fa.annPickSegment}</p>`),
+    keyboard: rows,
+  };
+}
+
+async function sendAnnouncement(env: Env, eventId: string, segment: string, text: string, actorUserId: string): Promise<number> {
+  const recipients = await createAnnouncement(env.DB, eventId, segment, text, actorUserId);
+  const ev = await getEventWithAssociations(env.DB, eventId);
+  for (const uid of recipients) {
+    await sendToUser(env, uid, `${ev?.title ?? ""}\n\n${text}`);
+  }
+  return recipients.length;
+}
+
+/** CSV export panel (§17): reports + export over the event's submissions. */
+async function csvExportPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
+  const ev = await eventOperatorPanelGate(env, eventId, userId);
+  if (!ev) return null;
+  const apps = await listApplicationsByEvent(env.DB, eventId);
+  const counts = new Map<string, number>();
+  for (const a of apps) counts.set(a.status, (counts.get(a.status) ?? 0) + 1);
+  const lines = [...counts.entries()].map(([st, n]) => `${STATUS_FA[st as AppStatus]} ${STATUS_TEXT[st as AppStatus]}: ${toPersianDigits(String(n))}`);
+  const body = lines.length ? lines.join("\n") : fa.queueEmpty;
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbEvents, `${fa.csvExportBtn}\n\n${body}`),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.csvExportBtn}</h3>${lines.map((l) => `<p>${escHtml(l)}</p>`).join("") || `<p>${fa.queueEmpty}</p>`}`),
+    keyboard: [
+      [{ label: fa.csvExportBtn, callbackData: `${cb.csvExport}:${eventId}` }],
+      [{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }],
+    ],
+  };
+}
+
+async function runCsvExport(env: Env, client: BotClient, chatId: string, userId: string, eventId: string): Promise<void> {
+  const ev = await eventOperatorPanelGate(env, eventId, userId);
+  if (!ev) return;
+  const apps = await listApplicationsByEvent(env.DB, eventId);
+  const forms = await listFormsByEvent(env.DB, eventId);
+  const { buildCsv } = await import("./core/applications");
+  const labelByKey = new Map<string, string>();
+  for (const f of forms) {
+    const def = f;
+    void def;
+  }
+  // Columns: id, status, priority, user, submitted, then every field of every form (by stable key).
+  const columns: string[] = ["id", "status", "priority", "user", "submitted_at"];
+  const labelOf = (k: string) => labelByKey.get(k) ?? k;
+  for (const f of forms) {
+    const full = await getFormWithDefinition(env.DB, f.id);
+    if (!full) continue;
+    for (const field of full.definition.fields) {
+      const col = `${f.title}::${field.label}`;
+      columns.push(col);
+      labelByKey.set(col, field.label);
+    }
+  }
+  const rows: string[][] = [];
+  for (const a of apps) {
+    const row = [a.id, a.status, a.isPriority ? "1" : "0", a.userId, a.submittedAt ?? ""];
+    const form = forms.find((f) => f.id === a.formId);
+    void form;
+    for (const f of forms) {
+      const full = await getFormWithDefinition(env.DB, f.id);
+      if (!full) continue;
+      for (const field of full.definition.fields) {
+        const v = a.formId === f.id ? a.answers[field.stableKey] : undefined;
+        row.push(Array.isArray(v) ? v.join("، ") : v == null ? "" : String(v));
+      }
+    }
+    rows.push(row);
+  }
+  const csv = buildCsv(columns.map((c) => String(c)), rows);
+  const c = client as BotClient & { sendDocumentData?: (chatId: string, data: string, filename: string, caption?: string) => Promise<void> };
+  if (c.sendDocumentData) {
+    await c.sendDocumentData(chatId, csv, `event-${eventId}.csv`, fa.csvExported);
+  } else {
+    await client.sendMessage({ chatId, text: fa.csvExported, keyboard: [[{ label: fa.back, callbackData: `${cb.csvExport}:${eventId}` }]] });
+  }
+}
+
+/** Feedback wizard (§14): rate → repeat → org text → suggestions. */
+async function fbShowNext(env: Env, client: BotClient, chatId: string, userId: string, platform: Platform, rawCtx: Record<string, unknown>): Promise<void> {
+  const applicationId = rawCtx.applicationId as string;
+  const fb = await getFeedback(env.DB, applicationId);
+  const step = rawCtx.step as string;
+  if (step === "rate") {
+    await client.sendMessage({
+      chatId, text: fa.crumbLine(fa.crumbFind, `${fa.fbAsk}\n\n${fa.fbRate}`),
+      keyboard: [1, 2, 3, 4, 5].map((n) => [{ label: "⭐".repeat(n), callbackData: `${cb.fbRate}:${n}` }]),
+    });
+    return;
+  }
+  if (step === "again") {
+    await client.sendMessage({
+      chatId, text: fa.fbAgain,
+      keyboard: [[{ label: "✅", callbackData: cb.fbAgainYes }, { label: "❌", callbackData: cb.fbAgainNo }], [{ label: fa.fbSkip, callbackData: cb.fbSkip }]],
+    });
+    return;
+  }
+  if (step === "org") {
+    await client.sendMessage({ chatId, text: fa.fbOrg, keyboard: [[{ label: fa.fbSkip, callbackData: cb.fbSkip }]] });
+    return;
+  }
+  if (step === "suggest") {
+    await client.sendMessage({ chatId, text: fa.fbSuggest, keyboard: [[{ label: fa.fbSkip, callbackData: cb.fbSkip }]] });
+    return;
+  }
+  // feedback complete
+  void fb;
+  await client.sendMessage({ chatId, text: fa.fbSaved, keyboard: [[{ label: fa.back, callbackData: cb.menu }]] });
+}
+
+async function advanceFeedback(
+  env: Env, client: BotClient, incoming: IncomingMessage, userId: string,
+  flow: { step: string; context: Record<string, unknown> },
+): Promise<boolean> {
+  const applicationId = flow.context.applicationId as string | undefined;
+  if (!applicationId) return false;
+  if (flow.step === "org" || flow.step === "suggest") {
+    const text = incoming.text.trim().slice(0, 1000);
+    await saveFeedback(env.DB, applicationId, flow.step === "org" ? { organization: text || null } : { suggestions: text || null });
+    const next = flow.step === "org" ? "suggest" : "done";
+    if (next === "done") {
+      await clearFlow(env.DB, userId, incoming.platform);
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.fbSaved, keyboard: [[{ label: fa.back, callbackData: cb.menu }]] });
+      return true;
+    }
+    await saveFlow(env.DB, userId, incoming.platform, { flow: FLOW_FEEDBACK, step: next, context: { applicationId } });
+    await fbShowNext(env, client, incoming.chatId, userId, incoming.platform, { applicationId, step: next });
+    return true;
+  }
+  return false;
+}
+
+/** Scheduled jobs (§12.2/§12.3, §14): abandonment, event reminders, feedback prompts. */
+async function runScheduledJobs(env: Env): Promise<void> {
+  const due = await listDueMessages(env.DB, new Date().toISOString());
+  for (const m of due) {
+    try {
+      const app = m.applicationId ? await getApplicationById(env.DB, m.applicationId) : null;
+      if (m.kind === "abandonment") {
+        // Stop immediately when completed/withdrawn/cancelled or event closed (§12.3).
+        if (app && app.status === "in_progress") {
+          const chatId = m.chatId || (await getPlatformUid(env.DB, m.userId, m.platform as Platform));
+          if (chatId) {
+            const c = makeClient(env, m.platform as Platform);
+            if (c) await c.sendMessage({ chatId, text: fa.abReminder, keyboard: [[{ label: fa.abResume, callbackData: `${cb.appResume}:${app.id}` }], [{ label: fa.myRegs, callbackData: cb.myRegs }]] });
+          }
+        }
+        await markMessageSent(env.DB, m.messageId);
+        continue;
+      }
+      if (m.kind === "event_reminder" && m.eventId) {
+        const cfg = await getCommConfig(env.DB, m.eventId);
+        const ev = await getEventWithAssociations(env.DB, m.eventId);
+        if (ev && ev.status === "published" && cfg.reminders !== "off") {
+          const apps = await listApplicationsByEvent(env.DB, m.eventId);
+          const recipients = [...new Set(apps.filter((a) => ["submitted", "approved", "confirmed"].includes(a.status) || (a.status === "waitlisted" && cfg.reminders === "auto")).map((a) => a.userId))];
+          const text = `${fa.reminderTitle}: ${ev.title}\n${ev.startsAt ? eventDateText(ev.startsAt) : ""} ${ev.location ?? ""}`;
+          if (cfg.reminders === "auto" && recipients.length > 0) {
+            for (const uid of recipients) await sendToUser(env, uid, text);
+          } else if (cfg.reminders === "ask") {
+            // Ask the creator first (PLAN §12.2): buttons to send once / future auto / never.
+            const creatorChat = await getPlatformUid(env.DB, ev.creatorUserId, "telegram");
+            if (creatorChat) {
+              const c = makeClient(env, "telegram");
+              if (c) await c.sendMessage({
+                chatId: creatorChat,
+                text: `${fa.reminderPrefAskMsg}\n\n${text}`,
+                keyboard: [
+                  [{ label: fa.reminderSendNow, callbackData: `${cb.reminderSend}:${ev.id}` }],
+                  [{ label: fa.reminderPrefAuto, callbackData: cb.reminderPrefAuto }, { label: fa.reminderPrefOff, callbackData: cb.reminderPrefOff }],
+                ],
+              });
+            }
+          }
+        }
+        await markMessageSent(env.DB, m.messageId);
+        continue;
+      }
+      if (m.kind === "feedback") {
+        if (app && (app.status === "confirmed" || app.status === "approved")) {
+          const existing = await getFeedback(env.DB, app.id);
+          if (!existing) {
+            const chatId = m.chatId || (await getPlatformUid(env.DB, m.userId, m.platform as Platform));
+            if (chatId) {
+              const c = makeClient(env, m.platform as Platform);
+              if (c) await c.sendMessage({ chatId, text: fa.fbAsk, keyboard: [[{ label: fa.fbRate ?? "⭐", callbackData: `${cb.fbStart}:${app.id}` }]] });
+            }
+          }
+        }
+        await markMessageSent(env.DB, m.messageId);
+        continue;
+      }
+      await markMessageSent(env.DB, m.messageId);
+    } catch (err) {
+      console.error(`scheduled ${m.kind} ${m.messageId} failed`, err);
+    }
+  }
+}
+
+/** Admin "needs attention" inbox (§16.4): review queue, payment, refunds, approvals, rep apps. */
+async function inboxPanel(env: Env, chatId: string, userId: string): Promise<OutgoingMessage> {
+  const sections: Array<{ text: string; callbackData: string }> = [];
+  const myEvents = await listEventsForUser(env.DB, userId);
+  for (const e of myEvents) {
+    const queue = await listReviewQueue(env.DB, e.id);
+    if (queue.length === 0) continue;
+    sections.push({ text: `📬 ${e.title}: ${fa.appReview} (${queue.length})`, callbackData: `${cb.appReview}:${e.id}` });
+    void queue;
+  }
+  const orgs = await listOrganizationsForUser(env.DB, userId);
+  for (const o of orgs) {
+    const pending = await listPendingApprovals(env.DB, o.id);
+    if (pending.length > 0) sections.push({ text: `⏳ ${o.name}: ${fa.orgPendingTitle} (${pending.length})`, callbackData: `${cb.orgHome}:${o.id}` });
+    if (o.role === "admin") {
+      const apps = await listRepApplications(env.DB, o.id);
+      if (apps.length > 0) sections.push({ text: `📥 ${o.name}: ${fa.repsInbox} (${apps.length})`, callbackData: `${cb.orgHome}:${o.id}` });
+    }
+  }
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (const sec of sections) rows.push([{ label: sec.text, callbackData: sec.callbackData }]);
+  rows.push([{ label: fa.back, callbackData: cb.info }]);
+  const body = sections.length ? sections.map((s_) => s_.text).join("\n") : fa.inboxEmpty;
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbInfo, `${fa.inbox}\n\n${body}`),
+    html: fa.crumbLineHtml(fa.crumbInfo, `<h3>${fa.inbox}</h3><p>${escHtml(body).replace(/\n/g, "</p><p>")}</p>`),
+    keyboard: rows,
+  };
+}
+
 /**
  * Form-builder steps that need free text. The state machine stores only the
  * current draft field; every completed question is appended through
@@ -1350,6 +1726,158 @@ async function advanceFormBuilder(
     return true;
   }
 
+  if (flow.step === "await_pay_amount" || flow.step === "await_pay_destination" || flow.step === "await_pay_instructions") {
+    const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
+    if (!eventId) return false;
+    if (!text || text.length > 500) {
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.paySaved, keyboard: [[{ label: fa.back, callbackData: `${cb.paySettings}:${eventId}` }]] });
+      return true;
+    }
+    const field = flow.step === "await_pay_amount" ? "paymentAmountText" : flow.step === "await_pay_destination" ? "paymentDestination" : "paymentInstructions";
+    await updateCommConfig(env.DB, eventId, { [field]: text }, userId);
+    await clearFlow(env.DB, userId, incoming.platform);
+    const panel = await paySettingsPanel(env, incoming.chatId, userId, eventId);
+    if (panel) await client.sendMessage({ chatId: incoming.chatId, text: `${fa.paySaved}\n\n${panel.text}`, html: panel.html, keyboard: panel.keyboard });
+    return true;
+  }
+
+  if (flow.step === "await_refund_threshold") {
+    const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
+    if (!eventId) return false;
+    const digits = toLatinDigits(text).replace(/[^0-9]/g, "");
+    if (!/^\d+$/.test(digits) || Number(digits) < 1) {
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.refundAskThreshold, keyboard: [[{ label: fa.back, callbackData: `${cb.commConfig}:${eventId}` }]] });
+      return true;
+    }
+    await updateCommConfig(env.DB, eventId, { refundRule: "min_participants", refundThreshold: Number(digits) }, userId);
+    await clearFlow(env.DB, userId, incoming.platform);
+    const panel = await commConfigPanel(env, incoming.chatId, userId, eventId);
+    if (panel) await client.sendMessage({ chatId: incoming.chatId, text: `${fa.paySaved}\n\n${panel.text}`, html: panel.html, keyboard: panel.keyboard });
+    return true;
+  }
+
+  if (flow.step === "await_ann_text") {
+    const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
+    const segment = typeof context.segment === "string" ? context.segment : undefined;
+    if (!eventId || !segment) return false;
+    if (!text || text.length > 2000) {
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.annAskText, keyboard: [[{ label: fa.back, callbackData: `${cb.announce}:${eventId}` }]] });
+      return true;
+    }
+    await saveFlow(env.DB, userId, incoming.platform, { flow: FLOW_EVENT_BUILDER, step: "event_announce", context: { eventId, segment, annText: text } });
+    await client.sendMessage({
+      chatId: incoming.chatId,
+      text: `${fa.annTitle} — ${SEGMENT_LABEL[segment] ?? segment}\n\n${text}\n\n${fa.annSendPreview ?? ""}`.trim(),
+      keyboard: [[{ label: fa.annSend, callbackData: cb.annSend, style: "success" }], [{ label: fa.back, callbackData: `${cb.announce}:${eventId}` }]],
+    });
+    return true;
+  }
+
+  if (flow.step === "await_reminder_text") {
+    const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
+    if (!eventId || !text || text.length > 1000) return false;
+    await saveFlow(env.DB, userId, incoming.platform, { flow: FLOW_EVENT_BUILDER, step: "await_reminder_when", context: { eventId, reminderText: text } });
+    await client.sendMessage({ chatId: incoming.chatId, text: fa.crumbLine(fa.crumbEvents, fa.reminderAskWhen), keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] });
+    return true;
+  }
+
+  if (flow.step === "await_reminder_when") {
+    const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
+    if (!eventId) return false;
+    const parts = parseJalaliDateTime(text);
+    const iso = parts ? jalaliToIso(text) : null;
+    if (!parts || !iso) {
+      await client.sendMessage({ chatId: incoming.chatId, text: "تاریخ شمسی معتبر بنویسید (مثلاً ۱۴۰۵/۰۹/۲۸ ۰۹:۰۰).", keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] });
+      return true;
+    }
+    await scheduleMessage(env.DB, { userId, platform: "", chatId: "", kind: "event_reminder", eventId, dueAt: iso });
+    await clearFlow(env.DB, userId, incoming.platform);
+    await client.sendMessage({ chatId: incoming.chatId, text: fa.reminderScheduled, keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] });
+    return true;
+  }
+
+  if (flow.step === "await_resched_when") {
+    const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
+    if (!eventId) return false;
+    const parts = parseJalaliDateTime(text);
+    const iso = parts ? jalaliToIso(text) : null;
+    if (!parts || !iso) {
+      await client.sendMessage({ chatId: incoming.chatId, text: "تاریخ شمسی معتبر بنویسید (مثلاً ۱۴۰۵/۰۹/۲۸ ۱۰:۰۰).", keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] });
+      return true;
+    }
+    await updateEvent(env.DB, eventId, { startsAt: iso }, userId).catch(() => null);
+    await clearFlow(env.DB, userId, incoming.platform);
+    // Notifying participants (§8.4) via the proposal used for reminders.
+    const apps = await listApplicationsByEvent(env.DB, eventId);
+    for (const uid of [...new Set(apps.filter((a) => ["submitted", "approved", "confirmed", "waitlisted"].includes(a.status)).map((a) => a.userId))]) {
+      await sendToUser(env, uid, `${fa.rescheduleNotice}`);
+    }
+    await client.sendMessage({ chatId: incoming.chatId, text: fa.eventSaved, keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] });
+    return true;
+  }
+
+  if (flow.step === "await_reps_position") {
+    const orgId = typeof context.orgId === "string" ? context.orgId : undefined;
+    const role = typeof context.role === "string" ? context.role : undefined;
+    if (!orgId || (role !== "admin" && role !== "representative")) return false;
+    await saveFlow(env.DB, userId, incoming.platform, { flow: FLOW_ORG_BUILDER, step: "await_reps_reason", context: { orgId, role, position: text.slice(0, 200) } });
+    await client.sendMessage({ chatId: incoming.chatId, text: fa.crumbLine(fa.crumbInfo, fa.repsAskReason), keyboard: [[{ label: fa.back, callbackData: `${cb.orgHome}:${orgId}` }]] });
+    return true;
+  }
+
+  if (flow.step === "await_reps_reason") {
+    const orgId = typeof context.orgId === "string" ? context.orgId : undefined;
+    const role = typeof context.role === "string" ? context.role : undefined;
+    const position = typeof context.position === "string" ? context.position : undefined;
+    if (!orgId || (role !== "admin" && role !== "representative")) return false;
+    const created = await createRepApplication(env.DB, userId, orgId, role, position || undefined, text.slice(0, 500)).catch(async (err) => {
+      await client.sendMessage({ chatId: incoming.chatId, text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: `${cb.orgHome}:${orgId}` }]] });
+      return null;
+    });
+    if (!created) return true;
+    // Notify the org's admins (manual decision, §16.2); owner if first admin.
+    const members = await listOrganizationMembers(env.DB, orgId).catch(() => [] as Awaited<ReturnType<typeof listOrganizationMembers>>);
+    const admins = members.filter((m) => m.role === "admin");
+    const orgs = await listOrganizations(env.DB);
+    const orgName = orgs.find((o) => o.id === orgId)?.name ?? "";
+    const notifyText = `📥 درخواست نمایندگی جدید برای «${orgName}»: ${role === "admin" ? fa.orgRoleAdmin : fa.orgRoleRep}${position ? ` — ${position}` : ""}\n\n${text.slice(0, 500)}`;
+    if (admins.length > 0) {
+      for (const a of admins) await sendToUser(env, a.userId, notifyText).catch(() => undefined);
+    }
+    await clearFlow(env.DB, userId, incoming.platform);
+    await client.sendMessage({ chatId: incoming.chatId, text: fa.crumbLine(fa.crumbInfo, fa.repsSent), keyboard: [[{ label: fa.back, callbackData: cb.myOrgs }]] });
+    return true;
+  }
+
+  if (flow.step === "await_old_name") {
+    if (text.length < 1 || text.length > 120) {
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.ownerAskOrgName, keyboard: [[{ label: fa.back, callbackData: cb.ownerPanel }]] });
+      return true;
+    }
+    const org = await createOrganization(env.DB, text).catch(async (err) => {
+      await client.sendMessage({ chatId: incoming.chatId, text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: cb.ownerPanel }]] });
+      return null;
+    });
+    if (!org) return true;
+    await saveFlow(env.DB, userId, incoming.platform, { flow: FLOW_ORG_BUILDER, step: "await_old_id", context: { orgId: org.id } });
+    await client.sendMessage({ chatId: incoming.chatId, text: fa.ownerAskAdminId, keyboard: [[{ label: fa.back, callbackData: cb.ownerPanel }]] });
+    return true;
+  }
+
+  if (flow.step === "await_old_id") {
+    const orgId = typeof context.orgId === "string" ? context.orgId : undefined;
+    if (!orgId) return false;
+    const targetUserId = await findUserByIdentifier(env.DB, text);
+    if (!targetUserId) {
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.userNotFound, keyboard: [[{ label: fa.back, callbackData: cb.ownerPanel }]] });
+      return true;
+    }
+    await addOrganizationMember(env.DB, orgId, targetUserId, "admin").catch(() => null);
+    await clearFlow(env.DB, userId, incoming.platform);
+    await client.sendMessage({ chatId: incoming.chatId, text: fa.ownerAdminSet, keyboard: [[{ label: fa.ownerPanel, callbackData: cb.ownerPanel }]] });
+    return true;
+  }
+
   if (flow.step === "await_meta_title" || flow.step === "await_meta_intro" || flow.step === "await_meta_outro") {
     const formId = typeof context.formId === "string" ? context.formId : undefined;
     const which = flow.step === "await_meta_title" ? "title" : flow.step === "await_meta_intro" ? "intro" : "outro";
@@ -1491,6 +2019,9 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     const userId = user.id;
     const flow = await getFlow(env.DB, userId, platform);
 
+    if (flow?.flow === FLOW_FEEDBACK && !text.startsWith("/")) {
+      if (await advanceFeedback(env, client, incoming, userId, flow)) return;
+    }
     if (flow?.flow === FLOW_REGISTRATION && !text.startsWith("/")) {
       if (await advanceRegistration(env, client, incoming, userId, flow)) return;
     }
@@ -1761,7 +2292,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         const panel = await eventHomePanel(env, chatId, userId, parsed.eventId);
         if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
       } else if (parsed.kind === "eventDetail") {
-        const panel = await eventDetailPanel(env, chatId, parsed.eventId);
+        const panel = await eventDetailPanel(env, chatId, parsed.eventId, userId);
         if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.findEmpty, keyboard: [[{ label: fa.back, callbackData: cb.find }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
       } else {
         await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "event_orgs", context: { eventId: parsed.eventId } });
@@ -1951,15 +2482,30 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "eventCancelConfirm") {
+      const launched = await listApplicationsByEvent(env.DB, parsed.eventId).catch(() => [] as StoredApplication[]);
       const result = await cancelEvent(env.DB, parsed.eventId, userId).catch(async (err) => {
         await editOrSend(client, chatId, messageId, { text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }]] });
         return null;
       });
       if (result) {
         const panel = await eventHomePanel(env, chatId, userId, parsed.eventId);
+        // §8.4: notice the audience + run the shared refund check once per payment.
+        const submitted = launched.filter((a) => ["submitted", "under_review", "approved", "confirmed", "waitlisted"].includes(a.status));
+        const audience = [...new Set(submitted.map((a) => a.userId))];
+        const cfg = await getCommConfig(env.DB, parsed.eventId).catch(() => null);
+        for (const a of launched.filter((x) => ["approved", "confirmed"].includes(x.status))) {
+          let eligible = false;
+          if (cfg) {
+            const { refundEligible } = await import("./core/applications");
+            const confirmedCount = launched.filter((x) => x.status === "confirmed").length;
+            eligible = refundEligible(cfg.refundRule, cfg.refundThreshold, confirmedCount);
+          }
+          const profile = await getProfile(env.DB, a.userId).catch(() => ({} as Record<string, string | null>));
+          await createRefundIfNeeded(env.DB, a.id, eligible, profile.bank_card_number ?? null).catch(() => false);
+        }
+        for (const uid of audience) await sendToUser(env, uid, fa.eventCancelledNotice);
         if (panel) await editOrSend(client, chatId, messageId, { text: fa.eventCancelled, keyboard: panel.keyboard });
-      }
-      await answer();
+      }      await answer();
       return;
     }
     if (parsed.kind === "eventHide" || parsed.kind === "eventRestore") {
@@ -2904,6 +3450,274 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
 
+    // --- Comm / payment / refund / announce / csv / feedback / reminders (batches D+E) ---
+    if (parsed.kind === "commConfig") {
+      const panel = await commConfigPanel(env, chatId, userId, parsed.eventId);
+      if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "paySettings") {
+      const panel = await paySettingsPanel(env, chatId, userId, parsed.eventId);
+      if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "outcomes") {
+      const flowE = await getFlow(env.DB, userId, platform);
+      const eventId = flowE?.flow === FLOW_EVENT_BUILDER && typeof flowE.context.eventId === "string" ? flowE.context.eventId : undefined;
+      if (eventId && (await eventOperatorPanelGate(env, eventId, userId))) {
+        await updateCommConfig(env.DB, eventId, { outcomeNotices: parsed.pref }, userId);
+        toastText = fa.outcomesSet;
+        const panel = await commConfigPanel(env, chatId, userId, eventId);
+        if (panel) await editOrSend(client, chatId, messageId, panel);
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "refundRule") {
+      const flowE = await getFlow(env.DB, userId, platform);
+      const eventId = flowE?.flow === FLOW_EVENT_BUILDER && typeof flowE.context.eventId === "string" ? flowE.context.eventId : undefined;
+      if (eventId && (await eventOperatorPanelGate(env, eventId, userId))) {
+        if (parsed.rule === "min_participants") {
+          await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_refund_threshold", context: { eventId } });
+          await editOrSend(client, chatId, messageId, { text: fa.crumbLine(fa.crumbEvents, fa.refundAskThreshold), keyboard: [[{ label: fa.back, callbackData: `${cb.commConfig}:${eventId}` }]] });
+        } else {
+          await updateCommConfig(env.DB, eventId, { refundRule: parsed.rule, refundThreshold: null }, userId);
+          toastText = fa.paySaved;
+          const panel = await commConfigPanel(env, chatId, userId, eventId);
+          if (panel) await editOrSend(client, chatId, messageId, panel);
+        }
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "reminderPref") {
+      const flowE = await getFlow(env.DB, userId, platform);
+      const eventId = flowE?.flow === FLOW_EVENT_BUILDER && typeof flowE.context.eventId === "string" ? flowE.context.eventId : undefined;
+      if (eventId && (await eventOperatorPanelGate(env, eventId, userId))) {
+        await updateCommConfig(env.DB, eventId, { reminders: parsed.pref }, userId);
+        toastText = fa.reminderPrefSet;
+        const panel = await commConfigPanel(env, chatId, userId, eventId);
+        if (panel) await editOrSend(client, chatId, messageId, panel);
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "reminderAsk") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_reminder_text", context: { eventId: parsed.eventId } });
+      await editOrSend(client, chatId, messageId, { text: fa.crumbLine(fa.crumbEvents, fa.reminderAskText), keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }]] });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "reminderSend") {
+      const ev = await getEventWithAssociations(env.DB, parsed.eventId);
+      const apps = await listApplicationsByEvent(env.DB, parsed.eventId);
+      const recipients = [...new Set(apps.filter((a) => ["submitted", "approved", "confirmed"].includes(a.status) || a.status === "waitlisted").map((a) => a.userId))];
+      const text = `${fa.reminderTitle}: ${ev?.title ?? ""}\n${ev?.startsAt ? eventDateText(ev.startsAt) : ""} ${ev?.location ?? ""}`;
+      for (const uid of recipients) await sendToUser(env, uid, text);
+      toastText = fa.reminderScheduled;
+      await answer();
+      return;
+    }
+    if (parsed.kind === "payAmount" || parsed.kind === "payDestination" || parsed.kind === "payInstructions") {
+      const flowE = await getFlow(env.DB, userId, platform);
+      const eventId = flowE?.flow === FLOW_EVENT_BUILDER && typeof flowE.context.eventId === "string" ? flowE.context.eventId : undefined;
+      if (eventId) {
+        const step = parsed.kind === "payAmount" ? "await_pay_amount" : parsed.kind === "payDestination" ? "await_pay_destination" : "await_pay_instructions";
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step, context: { eventId } });
+        await editOrSend(client, chatId, messageId, {
+          text: fa.crumbLine(fa.crumbEvents, parsed.kind === "payAmount" ? fa.payAskAmount : parsed.kind === "payDestination" ? fa.payAskDestination : fa.payAskInstructions),
+          keyboard: [[{ label: fa.back, callbackData: `${cb.paySettings}:${eventId}` }]],
+        });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "payPlacement") {
+      const flowE = await getFlow(env.DB, userId, platform);
+      const eventId = flowE?.flow === FLOW_EVENT_BUILDER && typeof flowE.context.eventId === "string" ? flowE.context.eventId : undefined;
+      if (eventId && (await eventOperatorPanelGate(env, eventId, userId))) {
+        await updatePaymentPlacement(env.DB, eventId, parsed.placement).catch(() => null);
+        toastText = fa.payPlacementSaved;
+        const panel = await paySettingsPanel(env, chatId, userId, eventId);
+        if (panel) await editOrSend(client, chatId, messageId, panel);
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "announce") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "event_announce", context: { eventId: parsed.eventId } });
+      const panel = await announcePanel(env, chatId, userId, parsed.eventId);
+      if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "annSegment") {
+      const flowE = await getFlow(env.DB, userId, platform);
+      const eventId = flowE?.flow === FLOW_EVENT_BUILDER && typeof flowE.context.eventId === "string" ? flowE.context.eventId : undefined;
+      if (eventId) {
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_ann_text", context: { eventId, segment: parsed.segment } });
+        await editOrSend(client, chatId, messageId, { text: `${fa.annTitle} — ${SEGMENT_LABEL[parsed.segment] ?? parsed.segment}\n\n${fa.annAskText}`, keyboard: [[{ label: fa.back, callbackData: `${cb.announce}:${eventId}` }]] });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "annSend") {
+      const flowE = await getFlow(env.DB, userId, platform);
+      const eventId = flowE?.flow === FLOW_EVENT_BUILDER && typeof flowE.context.eventId === "string" ? flowE.context.eventId : undefined;
+      const text = flowE?.flow === FLOW_EVENT_BUILDER && typeof flowE.context.annText === "string" ? flowE.context.annText : undefined;
+      const segment = flowE?.flow === FLOW_EVENT_BUILDER && typeof flowE.context.segment === "string" ? flowE.context.segment : undefined;
+      if (eventId && text && segment) {
+        const n = await sendAnnouncement(env, eventId, segment, text, userId);
+        toastText = fa.annSent(n);
+        await clearFlow(env.DB, userId, platform);
+        const panel = await announcePanel(env, chatId, userId, eventId);
+        if (panel) await editOrSend(client, chatId, messageId, panel);
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "csvExport") {
+      await runCsvExport(env, client, chatId, userId, parsed.eventId);
+      const panel = await csvExportPanel(env, chatId, userId, parsed.eventId);
+      if (panel) await editOrSend(client, chatId, messageId, panel);
+      await answer();
+      return;
+    }
+    if (parsed.kind === "fbStart") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_FEEDBACK, step: "rate", context: { applicationId: parsed.applicationId } });
+      await fbShowNext(env, client, chatId, userId, platform, { applicationId: parsed.applicationId, step: "rate" });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "fbRate") {
+      const flowF = await getFlow(env.DB, userId, platform);
+      const applicationId = flowF?.flow === FLOW_FEEDBACK && typeof flowF.context.applicationId === "string" ? flowF.context.applicationId : undefined;
+      if (applicationId) {
+        await saveFeedback(env.DB, applicationId, { experience: parsed.rating });
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_FEEDBACK, step: "again", context: { applicationId } });
+        await fbShowNext(env, client, chatId, userId, platform, { applicationId, step: "again" });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "fbAgain") {
+      const flowF = await getFlow(env.DB, userId, platform);
+      const applicationId = flowF?.flow === FLOW_FEEDBACK && typeof flowF.context.applicationId === "string" ? flowF.context.applicationId : undefined;
+      if (applicationId) {
+        await saveFeedback(env.DB, applicationId, { wouldRepeat: parsed.yes });
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_FEEDBACK, step: "org", context: { applicationId } });
+        await fbShowNext(env, client, chatId, userId, platform, { applicationId, step: "org" });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "fbSkip") {
+      const flowF = await getFlow(env.DB, userId, platform);
+      const applicationId = flowF?.flow === FLOW_FEEDBACK && typeof flowF.context.applicationId === "string" ? flowF.context.applicationId : undefined;
+      if (applicationId) {
+        if (flowF?.step == "again") {
+          await saveFlow(env.DB, userId, platform, { flow: FLOW_FEEDBACK, step: "org", context: { applicationId } });
+          await fbShowNext(env, client, chatId, userId, platform, { applicationId, step: "org" });
+        } else if (flowF?.step == "org") {
+          await saveFlow(env.DB, userId, platform, { flow: FLOW_FEEDBACK, step: "suggest", context: { applicationId } });
+          await fbShowNext(env, client, chatId, userId, platform, { applicationId, step: "suggest" });
+        } else {
+          await clearFlow(env.DB, userId, platform);
+          await client.sendMessage({ chatId, text: fa.fbSaved, keyboard: [[{ label: fa.back, callbackData: cb.menu }]] });
+        }
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "fbSched") {
+      // Schedule feedback prompts for confirmed applicants (§14): event end + 24h.
+      const ev = await getEventWithAssociations(env.DB, parsed.eventId);
+      if (ev) {
+        const apps = (await listApplicationsByEvent(env.DB, parsed.eventId)).filter((a) => a.status === "confirmed" || a.status === "approved");
+        const due = ev.endsAt ? new Date(Date.parse(ev.endsAt) + 24 * 3600_000).toISOString() : new Date(Date.now() + 24 * 3600_000).toISOString();
+        for (const a of apps) {
+          await scheduleMessage(env.DB, { userId: a.userId, platform: "", chatId: "", kind: "feedback", eventId: parsed.eventId, applicationId: a.id, dueAt: due });
+        }
+        toastText = fa.fbSchedDone;
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "resched") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_resched_when", context: { eventId: parsed.eventId } });
+      await editOrSend(client, chatId, messageId, { text: fa.crumbLine(fa.crumbEvents, fa.reminderAskWhen), keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }]] });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "noticeSend") {
+      const app = await getApplicationById(env.DB, parsed.applicationId);
+      if (app) await notifyApplicantDecision(env, app);
+      await answer();
+      return;
+    }
+    if (parsed.kind === "noticeHold") {
+      await answer();
+      return;
+    }
+
+    if (parsed.kind === "repsApply") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_ORG_BUILDER, step: "await_reps_position", context: { orgId: parsed.orgId, role: parsed.role ?? "representative" } });
+      await editOrSend(client, chatId, messageId, { text: fa.crumbLine(fa.crumbInfo, fa.repsAskPosition), keyboard: [[{ label: fa.back, callbackData: `${cb.orgHome}:${parsed.orgId}` }]] });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "repApprove" || parsed.kind === "repReject") {
+      const approve = parsed.kind === "repApprove";
+      const decided = await decideRepApplication(env.DB, parsed.applicationId, userId, approve).catch(() => null);
+      if (decided) {
+        toastText = fa.repDecided;
+        const uid = await getPlatformUid(env.DB, decided.requesterUserId, "telegram");
+        const orgs = await listOrganizations(env.DB);
+        const orgName = orgs.find((o) => o.id === decided.organizationId)?.name ?? "";
+        const msg = `🏢 «${orgName}»: ${fa.repDecided} (${approve ? "✅" : "❌"})`;
+        if (uid) { const c = makeClient(env, "telegram"); if (c) await c.sendMessage({ chatId: uid, text: msg, keyboard: [[{ label: fa.myOrgs, callbackData: cb.myOrgs }]] }).catch(() => undefined); }
+        const flowO = await getFlow(env.DB, userId, platform);
+        const orgId = flowO?.flow === FLOW_ORG_BUILDER && typeof flowO.context.orgId === "string" ? flowO.context.orgId : undefined;
+        const panel = orgId ? await orgHomePanel(env, chatId, userId, orgId) : null;
+        if (panel) await editOrSend(client, chatId, messageId, panel);
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "ownerPanel") {
+      if (!env.OWNER_TELEGRAM_ID || userId !== env.OWNER_TELEGRAM_ID) { await answer(); return; }
+      const orgs = await listOrganizations(env.DB);
+      const rows: OutgoingMessage["keyboard"] = [];
+      for (const o of orgs) rows.push([{ label: `🏢 ${o.name}`, callbackData: `${cb.ownerAdmin}:${o.id}` }]);
+      rows.push([{ label: fa.ownerCreateOrg, callbackData: cb.ownerOrg }]);
+      rows.push([{ label: fa.back, callbackData: cb.info }]);
+      await editOrSend(client, chatId, messageId, { text: fa.crumbLine(fa.crumbInfo, fa.ownerPanel), html: fa.crumbLineHtml(fa.crumbInfo, `<h3>${fa.ownerPanel}</h3>`), keyboard: rows });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "ownerOrg") {
+      if (!env.OWNER_TELEGRAM_ID || userId !== env.OWNER_TELEGRAM_ID) { await answer(); return; }
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_ORG_BUILDER, step: "await_old_name", context: { ownerMode: true } });
+      await editOrSend(client, chatId, messageId, { text: fa.crumbLine(fa.crumbInfo, fa.ownerAskOrgName), keyboard: [[{ label: fa.back, callbackData: cb.ownerPanel }]] });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "ownerAdmin") {
+      if (!env.OWNER_TELEGRAM_ID || userId !== env.OWNER_TELEGRAM_ID) { await answer(); return; }
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_ORG_BUILDER, step: "await_old_id", context: { orgId: parsed.orgId } });
+      await editOrSend(client, chatId, messageId, { text: fa.crumbLine(fa.crumbInfo, fa.ownerAskAdminId), keyboard: [[{ label: fa.back, callbackData: cb.ownerPanel }]] });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "inbox") {
+      const panel = await inboxPanel(env, chatId, userId);
+      await editOrSend(client, chatId, messageId, panel);
+      await answer();
+      return;
+    }
+
     for (const out of handleCallback(incoming)) {
       await editOrSend(client, chatId, messageId, { text: out.text, keyboard: out.keyboard, html: out.html });
     }
@@ -2912,6 +3726,11 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
 }
 
 export default {
+  async scheduled(entrypoint: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    void ctx;
+    void entrypoint;
+    await runScheduledJobs(env);
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 

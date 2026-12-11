@@ -473,6 +473,14 @@ export async function unpublishEvent(db: D1Database, eventId: string, actorUserI
   return (await getEventWithAssociations(db, eventId))!;
 }
 
+/** Payment placement (§8.1): no payment / before review / after acceptance. */
+export async function updatePaymentPlacement(db: D1Database, eventId: string, placement: PaymentPlacement): Promise<void> {
+  const event = await getEventWithAssociations(db, eventId);
+  if (!event) throw new Error("event not found");
+  await db.prepare(`UPDATE events SET payment_placement = ?, updated_at = ? WHERE id = ?`).bind(placement, now(), eventId).run();
+  await audit(db, event.creatorUserId, "event.payment_placement", "event", eventId, { placement });
+}
+
 /** Discovery (§6.4): published + not hidden + fully approved, OR-matched and ranked. */
 export async function searchDiscoverableEvents(db: D1Database, selectedTags: string[] = []): Promise<DiscoveredEvent<StoredEvent>[]> {
   const rows = await db.prepare(`SELECT * FROM events WHERE status = 'published' AND is_hidden = 0 ORDER BY starts_at ASC`).all<EventRow>();
