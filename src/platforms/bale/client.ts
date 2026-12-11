@@ -38,16 +38,30 @@ export class BaleClient {
   async editMessageText(chatId: string, messageId: string, text: string, keyboard?: OutgoingMessage["keyboard"], _html?: string): Promise<void> {
     void _html; // Telegram-only rich variant — Bale edits with plain text.
     const inline = baleKeyboard(keyboard) ?? [];
-    await this.call("editMessageText", {
+    const res = await this.call("editMessageText", {
       chat_id: chatId,
       message_id: messageId,
       text,
       reply_markup: { inline_keyboard: inline },
     });
+    // Bale returns ok:false instead of throwing on edit failures (e.g. text
+    // unchanged / message too old). Surface them so editOrSend can fallback.
+    if (res && typeof res === "object" && (res as { ok?: unknown }).ok === false) {
+      throw new Error(`Bale editMessageText failed: ${JSON.stringify(res)}`);
+    }
   }
 
   async answerCallbackQuery(id: string, text?: string): Promise<void> {
-    await this.call("answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) });
+    // Bale rejects duplicate answers; the second call for the same query id
+    // fails. Warn on ok:false instead of throwing (Telegram ignores this).
+    try {
+      const res = await this.call("answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) });
+      if (res && typeof res === "object" && (res as { ok?: unknown }).ok === false) {
+        console.warn("Bale answerCallbackQuery returned ok:false", res);
+      }
+    } catch (err) {
+      console.warn("Bale answerCallbackQuery failed", err);
+    }
   }
 }
 

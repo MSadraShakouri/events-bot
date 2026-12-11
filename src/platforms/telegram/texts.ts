@@ -27,8 +27,7 @@ export const fa = {
   advancedHtml: "<h3>⚙️ پیشرفته</h3><blockquote>🔗 اتصال تلگرام و بله: دو طرفه و برابر — در هر پلتفرم کد بسازید و در پلتفرم دیگر وارد کنید تا هر دو حساب یک انسان و یک پروفایل باشند.</blockquote><p>🆘 <b>بازیابی حساب:</b> اگر به حساب قبلی دسترسی ندارید، درخواست می‌فرستید و مالک بات بعد از بررسی منتقلش می‌کند.</p><p>🔌 <b>قطع اتصال:</b> جدا کردن همین حساب (اطلاعات می‌ماند)</p><p>🗑️ <b>حذف اطلاعات:</b> پاک شدن کامل پروفایل</p>",
   welcomeHtml: (name?: string) =>
     `${name ? `<p><b>سلام${name} 👋</b></p>` : "<p><b>سلام 👋</b></p>"}<p>به بات رویدادهای دانشگاه خوارزمی خوش آمدید.</p><blockquote>از منوی زیر می‌توانید فعالیت موردنظرتان را پیدا و ثبت‌نام کنید، فعالیت بسازید یا اطلاعات شخصی‌تان را مدیریت کنید.</blockquote>`,
-  savedHtml: (field: string, value: string) => `<p><b>${field}</b> به <b>${value}</b> به‌روزرسانی شد.</p>`,
-  crumbHtml: (crumb: string) => `<i>${crumb}</i>`,
+  crumbHtml: (crumb: string) => `<i>${crumb}</i>` ,
   /** Prefix with breadcrumb for both plain + rich paths. */
   crumbLine: (crumb: string, body: string) => `${crumb}\n\n${body}`,
   /** Rich-variant breadcrumb: block element so the line always breaks. */
@@ -37,11 +36,9 @@ export const fa = {
     `<p>این کد فقط برای پلتفرم دیگر (${other}) است — تلگرام و بله دو طرفه و برابرند.</p><p>کد را در حساب ${other} خود با دستور زیر وارد کنید. کد ۱۰ دقیقه اعتبار دارد و فقط یک‌بار قابل استفاده است.</p><code>${code}</code>`,
   linkedAccountsHtml: (telegram: string, bale: string) =>
     `<p>حساب‌های متصل شما:</p><p>${telegram}</p><p>${bale}</p>`,
-  savedPrefixHtml: (text: string) => `<p>${text}</p>`,
   advanced: "⚙️ پیشرفته",
   advancedHint: "⚙️ پیشرفته\n\n🔗 اتصال تلگرام و بله: دو طرفه و برابر — در هر پلتفرم کد بسازید و در پلتفرم دیگر وارد کنید تا هر دو حساب یک انسان و یک پروفایل باشند.\n\n🆘 بازیابی حساب: اگر به حساب قبلی دسترسی ندارید، درخواست می‌فرستید و مالک بات بعد از بررسی منتقلش می‌کند.\n\n🔌 قطع اتصال: جدا کردن همین حساب (اطلاعات می‌ماند)\n🗑️ حذف اطلاعات: پاک شدن کامل پروفایل",
   back: "↩️ بازگشت",
-  saved: (field: string, value: string) => `«${field}» به «${value}» به‌روزرسانی شد.`,
   saveValue: (key: string, value: string) => `«${key}» به «${value}» به‌روزرسانی شد.`,
   backToMenu: "🏠 بازگشت به منو",
   // --- Cross-platform linking: Telegram <-> Bale, two-way, peers (PLAN §1/§3) ---
@@ -64,14 +61,15 @@ export const fa = {
   recoverCancelled: "درخواست بازیابی لغو شد.",
   // --- Confirmation fields (year + birthday) ---
   confirmYes: "✅ بله، درست است",
+  fixLabel: "✏️ اصلاح و دوباره نوشتن",
   entryYearPrompt: "سال ورود به دانشگاه را بنویسید. می‌توانید دو رقم هم بزنید (مثلاً ۰۳ برای ۱۴۰۳).",
   entryYearPromptHtml: "<h3>🗓️ سال ورود به دانشگاه</h3><p>دو رقم هم قابل قبول است — مثلاً <b>۰۳</b> یعنی <b>۱۴۰۳</b></p>",
-  entryYearConfirm: (year: string) => `سال ورود: ${year}\n\nدرست است؟`,
-  entryYearConfirmHtml: (year: string) => `<p>سال ورود: <b>${year}</b></p><p>درست است؟</p>`,
+  entryYearConfirm: (year: string) => `سال ورود: ${year}\n\nدرست است؟\nاشتباه است؟ همین‌جا دوباره بنویسید، یا «✏️ اصلاح و دوباره نوشتن» را بزنید.`,
+  entryYearConfirmHtml: (year: string) => `<p>سال ورود: <b>${year}</b></p><p>درست است؟ اشتباه است؟ همین‌جا دوباره بنویسید، یا <b>«✏️ اصلاح و دوباره نوشتن»</b> را بزنید.</p>`,
   dobPrompt: "تاریخ تولد را به شکل YYYY/MM/DD بنویسید. مثلاً: ۱۳۸۴/۰۷/۱۲",
   dobPromptHtml: "<h3>🎂 تاریخ تولد</h3><p>به شکل <b>سال/ماه/روز</b> بنویسید. مثلاً: <b>۱۳۸۴/۰۷/۱۲</b></p>",
-  dobConfirm: (display: string) => `تاریخ تولد: ${display}\n\nدرست است؟`,
-  dobConfirmHtml: (display: string) => `<p>🎂 تاریخ تولد: <b>${display}</b></p><p>درست است؟</p>`,
+  dobConfirm: (display: string) => `تاریخ تولد: ${display}\n\nدرست است؟\nاشتباه است؟ همین‌جا دوباره بنویسید، یا «✏️ اصلاح و دوباره نوشتن» را بزنید.`,
+  dobConfirmHtml: (display: string) => `<p>🎂 تاریخ تولد: <b>${display}</b></p><p>درست است؟ اشتباه است؟ همین‌جا دوباره بنویسید، یا <b>«✏️ اصلاح و دوباره نوشتن»</b> را بزنید.</p>`,
   homeScreen: (name?: string) => (name ? `سلام${name} 👋` : "سلام 👋") + "\nبه بات رویدادهای دانشگاه خوارزمی خوش آمدید.\n\nاز منوی زیر ادامه دهید:",
   // --- Return-to-previous ---
   backToPrev: "↩️ بازگشت",

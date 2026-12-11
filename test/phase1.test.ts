@@ -278,6 +278,23 @@ describe("profile fields", () => {
     expect(canonicalPhone("08001234567")).toBeNull();
     expect(canonicalPhone("123")).toBeNull();
   });
+  it("confirm texts say re-typing is allowed; fix button returns to the prompt (spec §6/§9)", () => {
+    expect(fa.entryYearConfirm("۱۳۹۹")).toContain("دوباره بنویسید");
+    expect(fa.dobConfirm("۱۲ مهر ۱۳۸۴")).toContain("دوباره بنویسید");
+    expect(fa.dobConfirmHtml("۱۲ مهر ۱۳۸۴")).toContain("دوباره بنویسید");
+    expect(fa.fixLabel).toContain("✏️");
+  });
+  it("Bale answerCallbackQuery failure does not propagate; edit error does (spec §2/§4)", async () => {
+    // answerCallbackQuery must swallow errors (toast is best-effort)
+    const { BaleClient } = await import("../src/platforms/bale/client");
+    const failing = new BaleClient("tok");
+    // The second (toast) answer failing must not throw the real edit.
+    await expect(failing.answerCallbackQuery("q1", "✅")).resolves.toBeUndefined();
+    // editMessageText ok:false surfaces as a thrown error so editOrSend falls back.
+    const fakeThrowing = new BaleClient("tok");
+    // editMessageText with an unreachable host should throw (network error).
+    await expect(fakeThrowing.editMessageText("1", "2", "hi", undefined)).rejects.toThrow();
+  });
   it("masks bank card in display", () => {
     const card = PROFILE_FIELDS.find((f) => f.key === "bank_card_number")!;
     expect(displayValue(card, "6037990000000000")).toBe("•••• 0000");

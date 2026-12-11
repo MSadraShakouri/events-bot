@@ -48,14 +48,12 @@ async function editOrSend(
 }
 
 /** Single panel: profile text + its keyboard in ONE message (never two). */
-async function profilePanel(env: Env, chatId: string, userId: string, prefix?: string): Promise<OutgoingMessage> {
+async function profilePanel(env: Env, chatId: string, userId: string): Promise<OutgoingMessage> {
   const profile = await getProfile(env.DB, userId);
-  const body = fa.crumbLine(fa.crumbInfo, profileViewText(profile));
-  const htmlBody = fa.crumbLineHtml(fa.crumbInfo, profileViewHtml(profile));
   return {
     chatId,
-    text: prefix ? `${prefix}\n\n${body}` : body,
-    html: prefix ? fa.savedPrefixHtml(prefix) + htmlBody : htmlBody,
+    text: fa.crumbLine(fa.crumbInfo, profileViewText(profile)),
+    html: fa.crumbLineHtml(fa.crumbInfo, profileViewHtml(profile)),
     keyboard: profileMenuKeyboard(),
   };
 }
@@ -79,13 +77,11 @@ async function advancedPanelHtml(env: Env, userId: string): Promise<string> {
   return fa.crumbLineHtml(fa.crumbAdvanced, fa.advancedHtml) + fa.linkedAccountsHtml(line("telegram"), line("bale"));
 }
 
-async function advancedPanel(env: Env, chatId: string, userId: string, prefix?: string): Promise<OutgoingMessage> {
-  const body = await advancedPanelText(env, userId);
-  const htmlBody = await advancedPanelHtml(env, userId);
+async function advancedPanel(env: Env, chatId: string, userId: string): Promise<OutgoingMessage> {
   return {
     chatId,
-    text: prefix ? `${prefix}\n\n${body}` : body,
-    html: prefix ? fa.savedPrefixHtml(prefix) + htmlBody : htmlBody,
+    text: await advancedPanelText(env, userId),
+    html: await advancedPanelHtml(env, userId),
     keyboard: advancedKeyboard(),
   };
 }
@@ -217,7 +213,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
             const stored = field.normalize ? field.normalize(value) : value;
             await updateProfileField(env.DB, userId, field.key, stored);
             await clearFlow(env.DB, userId, platform);
-            await client.sendMessage(await profilePanel(env, incoming.chatId, userId, fa.saved(field.labelFa, displayValue(field, stored))));
+            await client.sendMessage(await profilePanel(env, incoming.chatId, userId));
             return;
           }
           const stored = field.normalize ? field.normalize(value) : value;
@@ -226,7 +222,8 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
             chatId: incoming.chatId,
             text: fa.entryYearConfirm(toPersianDigits(String(stored))),
             html: fa.entryYearConfirmHtml(toPersianDigits(String(stored))),
-            keyboard: [[{ label: fa.confirmYes, callbackData: cb.confirmYes }, { label: fa.backToEditGrid, callbackData: cb.editProfile }]],
+            // One ✅ + explicit fix button back to the entry prompt.
+            keyboard: [[{ label: fa.confirmYes, callbackData: cb.confirmYes }, { label: fa.fixLabel, callbackData: `pf:${field.key}` }]],
           });
           return;
         }
@@ -242,8 +239,8 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
             chatId: incoming.chatId,
             text: fa.dobConfirm(parsed.display),
             html: fa.dobConfirmHtml(parsed.display),
-            // One ✅ button only — re-typing is just sending a new message.
-            keyboard: [[{ label: fa.confirmYes, callbackData: cb.confirmYes }, { label: fa.backToEditGrid, callbackData: cb.editProfile }]],
+            // One ✅ + explicit fix button back to the entry prompt.
+            keyboard: [[{ label: fa.confirmYes, callbackData: cb.confirmYes }, { label: fa.fixLabel, callbackData: `pf:${field.key}` }]],
           });
           return;
         }
@@ -255,8 +252,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         const stored = field.normalize ? field.normalize(value) : value;
         await updateProfileField(env.DB, userId, field.key, stored);
         await clearFlow(env.DB, userId, platform);
-        void fa.toastSaved; // text-save is a user message, panel already confirms; toast is for button saves
-        await client.sendMessage(await profilePanel(env, incoming.chatId, userId, fa.saved(field.labelFa, displayValue(field, stored))));
+        await client.sendMessage(await profilePanel(env, incoming.chatId, userId));
         return;
       }
     }
@@ -272,7 +268,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (text === "/unlink") {
       await unlinkAccount(env.DB, userId, platform);
-      await client.sendMessage(await advancedPanel(env, incoming.chatId, userId, fa.unlinked));
+      await client.sendMessage(await advancedPanel(env, incoming.chatId, userId));
       return;
     }
     if (text === "/delete") {
@@ -293,7 +289,10 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
   if (cq?.message?.chat?.id !== undefined && cq.from) {
     // Button tap → EDIT the tapped message in place (the rule). No new
     // messages from this path except edit-failure fallbacks.
+    // Answer ONCE here with no text; the toast is deferred so a failed
+    // toast answer can never block the edit that follows (Bale-safe).
     await client.answerCallbackQuery(cq.id);
+    let toast = false; // set when a save needs the ✅ toast
     const chatId = String(cq.message.chat.id);
     const messageId = cq.message.message_id !== undefined ? String(cq.message.message_id) : undefined;
     const incoming: IncomingCallback = {
@@ -357,9 +356,10 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         const field = FIELD_BY_KEY.get(confirmFlow.context.field);
         if (field) {
           await updateProfileField(env.DB, userId, field.key, confirmFlow.context.value);
-          await client.answerCallbackQuery(cq.id, fa.toastSaved);
           await clearFlow(env.DB, userId, platform);
-          await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId, fa.saved(field.labelFa, displayValue(field, confirmFlow.context.value))));
+          toast = true;
+          await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId));
+          await fireToast(client, cq.id, toast);
           return;
         }
       }
@@ -376,8 +376,9 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const field = FIELD_BY_KEY.get(parsed.key);
       if (field?.options?.some((o) => o.value === parsed.value)) {
         await updateProfileField(env.DB, userId, parsed.key, parsed.value);
-        await client.answerCallbackQuery(cq.id, fa.toastSaved);
-        await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId, fa.saved(field.labelFa, displayValue(field, parsed.value))));
+        toast = true;
+        await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId));
+        await fireToast(client, cq.id, toast);
         return;
       }
     }
@@ -429,7 +430,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "confirmUnlink") {
       await unlinkAccount(env.DB, userId, platform);
-      await editOrSend(client, chatId, messageId, await advancedPanel(env, chatId, userId, fa.unlinked));
+      await editOrSend(client, chatId, messageId, await advancedPanel(env, chatId, userId));
       return;
     }
     if (parsed.kind === "confirmDelete") {
@@ -445,6 +446,18 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     for (const out of handleCallback(incoming)) {
       await editOrSend(client, chatId, messageId, { text: out.text, keyboard: out.keyboard, html: out.html });
     }
+    await fireToast(client, cq.id, toast);
+  }
+}
+
+/** Fire the deferred save toast after the edit — never blocks the edit. */
+async function fireToast(client: BotClient, cqId: string, toast: boolean): Promise<void> {
+  if (!toast) return;
+  try {
+    await client.answerCallbackQuery(cqId, fa.toastSaved);
+  } catch {
+    // Already answered above or client doesn't support toast text — the
+    // edit already happened, so this is best-effort only.
   }
 }
 
