@@ -205,7 +205,7 @@ async function fieldListPanel(env: Env, chatId: string, userId: string, formId: 
   return {
     chatId,
     text: fa.crumbLine(fa.crumbForms, fields.length ? fa.formFieldsList : fa.formFieldsEmpty),
-    html: fa.crumbLineHtml(fa.crumbForms, fields.length ? `<h3>${fa.formFieldsList}</h3>` : `<h3>📋 ${fa.formFieldsList}</h3><p>${fa.formFieldsEmpty}</p>`),
+    html: fa.crumbLineHtml(fa.crumbForms, fields.length ? `<h3>${fa.formFieldsList}</h3>` : `<h3>${fa.formFieldsList}</h3><p>${fa.formFieldsEmpty}</p>`),
     keyboard: fieldListKeyboard(formId, form.definition.fields),
   };
 }
@@ -373,7 +373,7 @@ async function discoveryPanel(env: Env, chatId: string, selectedTags: string[]):
   return {
     chatId,
     text: fa.crumbLine(fa.crumbFind, found.length ? fa.findTitle : fa.findEmpty),
-    html: fa.crumbLineHtml(fa.crumbFind, found.length ? `<h3>${fa.findTitle}</h3>` : `<h3>🔍 ${fa.findTitle}</h3><p>${fa.findEmpty}</p>`),
+    html: fa.crumbLineHtml(fa.crumbFind, found.length ? `<h3>${fa.findTitle}</h3>` : `<h3>${fa.findTitle}</h3><p>${fa.findEmpty}</p>`),
     keyboard: rows,
   };
 }
@@ -388,7 +388,7 @@ async function orgsPanel(env: Env, chatId: string, userId: string): Promise<Outg
   const orgs = await listOrganizationsForUser(env.DB, userId);
   const rows = orgs.map((o) => [{ label: `${o.name} — ${o.role === "admin" ? fa.orgRoleAdmin : fa.orgRoleRep}`, callbackData: `${cb.orgHome}:${o.id}` }]);
   rows.push([{ label: fa.back, callbackData: cb.info }]);
-  return { chatId, text: fa.crumbLine(fa.crumbInfo, orgs.length ? fa.myOrgs : fa.orgEmpty), html: fa.crumbLineHtml(fa.crumbInfo, orgs.length ? `<h3>${fa.myOrgs}</h3>` : `<h3>🏢 ${fa.myOrgs}</h3><p>${fa.orgEmpty}</p>`), keyboard: rows };
+  return { chatId, text: fa.crumbLine(fa.crumbInfo, orgs.length ? fa.myOrgs : fa.orgEmpty), html: fa.crumbLineHtml(fa.crumbInfo, orgs.length ? `<h3>${fa.myOrgs}</h3>` : `<h3>${fa.myOrgs}</h3><p>${fa.orgEmpty}</p>`), keyboard: rows };
 }
 
 async function orgHomePanel(env: Env, chatId: string, userId: string, orgId: string): Promise<OutgoingMessage | null> {
@@ -449,7 +449,7 @@ async function eventFormsPanel(env: Env, chatId: string, userId: string, eventId
   return {
     chatId,
     text: fa.crumbLine(fa.crumbEvents, `${fa.eventForms}\n\n${fa.eventFormsHint}${all.length ? "" : `\n${fa.eventFormsEmpty}`}`),
-    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>📝 ${fa.eventForms}</h3><p>${fa.eventFormsHint}</p>${all.length ? "" : `<p>${fa.eventFormsEmpty}</p>`}`),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.eventForms}</h3><p>${fa.eventFormsHint}</p>${all.length ? "" : `<p>${fa.eventFormsEmpty}</p>`}`),
     keyboard: eventFormsKeyboard(eventId, pageForms, safePage, totalPages),
   };
 }
