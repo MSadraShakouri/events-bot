@@ -266,4 +266,9 @@ describe("form builder keyboards (single profile entry, ✅/❌ picker)", () => 
     expect(toggles.find((b) => b!.callbackData === "fptg:phone_number")!.label.startsWith("✅ ")).toBe(true);
     expect(toggles.find((b) => b!.callbackData !== "fptg:phone_number")!.label.startsWith("❌ ")).toBe(true);
   });
+
+  it("profile picker has no save button", () => {
+    const kb = profileFieldPickerKeyboard("123e4567-e89b-12d3-a456-426614174000", [])!;
+    expect(kb.flat().some((b) => b!.callbackData === "fps")).toBe(false);
+  });
 });

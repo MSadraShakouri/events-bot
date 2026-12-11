@@ -91,7 +91,6 @@ export function profileFieldPickerKeyboard(formId: string, selected: string[] = 
       callbackData: `${cb.profileFieldToggle}:${key}`,
     })));
   }
-  rows.push([{ label: fa.formProfileSave, callbackData: cb.profileFieldsSave }]);
   rows.push([{ label: fa.back, callbackData: `${cb.formHome}:${formId}` }]);
   return rows;
 }

@@ -154,6 +154,28 @@ async function formHomePanel(env: Env, chatId: string, userId: string, formId: s
   };
 }
 
+/** Picker keys already on the form — `full_name` counts only when both name fields are present. */
+function pickerKeysForForm(fields: FormFieldDefinition[]): string[] {
+  const profileKeys = new Set(fields.filter((f) => f.type === "profile_field" && f.profileFieldKey).map((f) => f.profileFieldKey!));
+  const keys = [...profileKeys];
+  if (profileKeys.has("first_name") && profileKeys.has("last_name")) keys.push("full_name");
+  return keys;
+}
+
+/** Diff picker selection against the form's current fields — each tap writes a new version immediately. */
+async function syncProfileSelection(env: Env, formId: string, pickerKeys: string[]): Promise<void> {
+  const existing = await getFormWithDefinition(env.DB, formId);
+  if (!existing) return;
+  const wanted = new Set(profileSelectionFields(pickerKeys).map((f) => f.profileFieldKey!));
+  const kept = existing.definition.fields.filter((f) => f.type !== "profile_field" || !f.profileFieldKey || wanted.has(f.profileFieldKey));
+  const have = new Set(kept.map((f) => f.profileFieldKey));
+  const added = profileSelectionFields(pickerKeys).filter((f) => !have.has(f.profileFieldKey));
+  if (kept.length === existing.definition.fields.length && added.length === 0) return;
+  await createFormVersion(env.DB, formId, {
+    fields: [...kept, ...added.map((field, index) => ({ ...field, sortOrder: kept.length + index }))],
+  });
+}
+
 function profileSelectionFields(selected: string[]): FormFieldDefinition[] {
   const fields: FormFieldDefinition[] = [];
   const used = new Set<string>();
@@ -603,15 +625,16 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       if (!form || form.creatorUserId !== userId) {
         await editOrSend(client, chatId, messageId, { text: "این فرم پیدا نشد.", keyboard: [[{ label: fa.back, callbackData: cb.myForms }]] });
       } else {
+        const picked = pickerKeysForForm(form.definition.fields);
         await saveFlow(env.DB, userId, platform, {
           flow: FLOW_FORM_BUILDER,
           step: "profile_pick",
-          context: { formId: parsed.formId, selectedKeys: [] },
+          context: { formId: parsed.formId, selectedKeys: picked },
         });
         await editOrSend(client, chatId, messageId, {
           text: fa.crumbLine(fa.crumbForms, fa.formProfileTitle),
           html: fa.crumbLineHtml(fa.crumbForms, `<h3>👤 ${fa.formProfileTitle}</h3><p>${fa.formProfileHint}</p>`),
-          keyboard: profileFieldPickerKeyboard(parsed.formId, []),
+          keyboard: profileFieldPickerKeyboard(parsed.formId, picked),
         });
       }
       await answer();
@@ -628,6 +651,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
           step: "profile_pick",
           context: { formId, selectedKeys: next },
         });
+        await syncProfileSelection(env, formId, next);
         await editOrSend(client, chatId, messageId, {
           text: fa.crumbLine(fa.crumbForms, fa.formProfileTitle),
           html: fa.crumbLineHtml(fa.crumbForms, `<h3>👤 ${fa.formProfileTitle}</h3><p>${fa.formProfileHint}</p>`),
@@ -638,20 +662,14 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "profileFieldsSave") {
+      // Legacy (old messages with the save button): toggles already
+      // auto-save, so this just returns to the form home.
       const flow = await getFlow(env.DB, userId, platform);
       const formId = typeof flow?.context.formId === "string" ? flow.context.formId : undefined;
-      const selectedKeys = Array.isArray(flow?.context.selectedKeys) ? [...(flow.context.selectedKeys as string[])] : [];
-      if (flow?.flow === FLOW_FORM_BUILDER && formId && selectedKeys.length) {
-        const existing = await getFormWithDefinition(env.DB, formId);
-        if (existing) {
-          const newFields = profileSelectionFields(selectedKeys).filter((field) => !existing.definition.fields.some((item) => item.profileFieldKey === field.profileFieldKey));
-          if (newFields.length) {
-            await createFormVersion(env.DB, formId, { fields: [...existing.definition.fields, ...newFields.map((field, index) => ({ ...field, sortOrder: existing.definition.fields.length + index }))] });
-          }
-          const home = await formHomePanel(env, chatId, userId, formId);
-          await clearFlow(env.DB, userId, platform);
-          await editOrSend(client, chatId, messageId, home ?? { text: fa.crumbLine(fa.crumbForms, fa.formProfileSave), keyboard: [[{ label: fa.back, callbackData: cb.myForms }]] });
-        }
+      if (formId) {
+        const home = await formHomePanel(env, chatId, userId, formId);
+        await clearFlow(env.DB, userId, platform);
+        if (home) await editOrSend(client, chatId, messageId, home);
       }
       await answer();
       return;
@@ -661,15 +679,17 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const formId = typeof flow?.context.formId === "string" ? flow.context.formId : undefined;
       if (flow?.flow === FLOW_FORM_BUILDER && formId) {
         if (parsed.value === "profile_field") {
+          const form = await getFormWithDefinition(env.DB, formId);
+          const picked = form ? pickerKeysForForm(form.definition.fields) : [];
           await saveFlow(env.DB, userId, platform, {
             flow: FLOW_FORM_BUILDER,
             step: "profile_pick",
-            context: { formId, selectedKeys: [] },
+            context: { formId, selectedKeys: picked },
           });
           await editOrSend(client, chatId, messageId, {
             text: fa.crumbLine(fa.crumbForms, fa.formProfileTitle),
             html: fa.crumbLineHtml(fa.crumbForms, `<h3>👤 ${fa.formProfileTitle}</h3><p>${fa.formProfileHint}</p>`),
-            keyboard: profileFieldPickerKeyboard(formId, []),
+            keyboard: profileFieldPickerKeyboard(formId, picked),
           });
         } else {
           await saveFlow(env.DB, userId, platform, {
