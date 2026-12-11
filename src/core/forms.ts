@@ -78,9 +78,8 @@ export function validateFormDefinition(definition: FormDefinition): string[] {
   if (!definition || !Array.isArray(definition.fields)) {
     return ["فرم باید فهرستی از سوال‌ها داشته باشد."];
   }
-  if (definition.fields.length === 0) {
-    errors.push("فرم باید دست‌کم یک سوال داشته باشد.");
-  }
+  // Drafts may be empty (created with just a title); a form is only
+  // submittable once it has questions, which is checked elsewhere.
 
   const seen = new Set<string>();
   const earlier = new Set<string>();
@@ -125,6 +124,57 @@ export function validateFormDefinition(definition: FormDefinition): string[] {
   }
 
   return errors;
+}
+
+/** The placeholder row old forms were created with — never a real question. */
+export function isPhantomIntro(field: FormFieldDefinition): boolean {
+  return field.stableKey === "intro" && field.type === "info" && field.label === "مقدمه";
+}
+
+/** Fields the builder should show/manage — phantom placeholder excluded. */
+export function managedFields(fields: FormFieldDefinition[]): FormFieldDefinition[] {
+  return fields.filter((f) => !isPhantomIntro(f));
+}
+
+/** Only real questions get a number in preview/lists. */
+export function isNumberedField(field: FormFieldDefinition): boolean {
+  return field.type !== "info" && field.type !== "heading";
+}
+
+/** Unique `field_N` key for a newly added question. */
+export function nextStableKey(fields: FormFieldDefinition[]): string {
+  const used = new Set(fields.map((f) => f.stableKey));
+  let n = fields.length + 1;
+  while (used.has(`field_${n}`)) n += 1;
+  return `field_${n}`;
+}
+
+export type FieldMove = "up" | "down" | "first" | "last";
+
+/**
+ * Reorder one field. Returns the new field list, or null when the move
+ * is impossible (not found, already there, or it would break a
+ * conditional rule). Pure — the caller persists the new version.
+ */
+export function moveFormField(fields: FormFieldDefinition[], stableKey: string, move: FieldMove): FormFieldDefinition[] | null {
+  const list = managedFields(fields);
+  const from = list.findIndex((f) => f.stableKey === stableKey);
+  if (from < 0) return null;
+  const to = move === "first" ? 0 : move === "last" ? list.length - 1 : move === "up" ? from - 1 : from + 1;
+  if (to < 0 || to >= list.length || to === from) return null;
+  const next = [...list];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved!);
+  const renumbered = next.map((f, i) => ({ ...f, sortOrder: i }));
+  return validateFormDefinition({ fields: renumbered }).length === 0 ? renumbered : null;
+}
+
+/** Remove one field. Returns null when another field's condition depends on it. */
+export function deleteFormField(fields: FormFieldDefinition[], stableKey: string): FormFieldDefinition[] | null {
+  const list = managedFields(fields);
+  if (!list.some((f) => f.stableKey === stableKey)) return null;
+  if (list.some((f) => f.condition?.fieldKey === stableKey)) return null;
+  return list.filter((f) => f.stableKey !== stableKey).map((f, i) => ({ ...f, sortOrder: i }));
 }
 
 function answerEquals(values: unknown, expected: string): boolean {

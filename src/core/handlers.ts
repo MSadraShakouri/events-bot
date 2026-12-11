@@ -1,7 +1,8 @@
 import type { IncomingCallback, IncomingMessage, OutgoingMessage } from "./types";
 import { mainMenuKeyboard } from "../platforms/telegram/client";
 import { fa, cb, parseCallback } from "../platforms/telegram/texts";
-import { FIELD_BY_KEY, ORDERED_FIELDS, profileSummary, profileSummaryHtml } from "./profileFields";
+import { FIELD_BY_KEY, ORDERED_FIELDS, profileSummary, profileSummaryHtml, toPersianDigits } from "./profileFields";
+import { isNumberedField, managedFields, type FormFieldDefinition } from "./forms";
 
 /**
  * Platform-agnostic routing decisions (PLAN §19). Returns messages for the
@@ -74,8 +75,56 @@ export function fieldTypeKeyboard(): OutgoingMessage["keyboard"] {
 export function formHomeKeyboard(formId: string): OutgoingMessage["keyboard"] {
   return [
     [{ label: fa.formAddQuestion, callbackData: `${cb.formAddField}:${formId}` }],
+    [{ label: fa.formFieldsList, callbackData: `${cb.formFieldsList}:${formId}` }],
+    [{ label: fa.formEditTitle, callbackData: `${cb.formMetaEdit}:title:${formId}` }],
+    [{ label: fa.formEditIntro, callbackData: `${cb.formMetaEdit}:intro:${formId}` }],
+    [{ label: fa.formEditOutro, callbackData: `${cb.formMetaEdit}:outro:${formId}` }],
     [{ label: fa.formPreviewButton, callbackData: `${cb.formPreview}:${formId}` }],
     [{ label: fa.back, callbackData: cb.myForms }],
+  ];
+}
+
+/** Preview/list lines: Persian numbers, once, skipped for info/heading rows. */
+export function numberedFieldLines(fields: FormFieldDefinition[]): string[] {
+  const lines: string[] = [];
+  let n = 0;
+  for (const field of managedFields(fields)) {
+    if (isNumberedField(field)) {
+      n += 1;
+      lines.push(`${toPersianDigits(String(n))}. ${field.label}`);
+    } else {
+      lines.push(field.label);
+    }
+  }
+  return lines;
+}
+
+/** Field management list — every field is one tappable row. */
+export function fieldListKeyboard(formId: string, fields: FormFieldDefinition[]): OutgoingMessage["keyboard"] {
+  const list = managedFields(fields);
+  const labels = numberedFieldLines(list);
+  const rows: OutgoingMessage["keyboard"] = list.map((field, i) => [{
+    label: labels[i] ?? field.label,
+    callbackData: `${cb.formField}:${field.stableKey}`,
+  }]);
+  rows.push([{ label: fa.back, callbackData: `${cb.formHome}:${formId}` }]);
+  return rows;
+}
+
+/** Per-field sheet: jump-safe moves (first/last) + delete, auto-saved. */
+export function formFieldKeyboard(stableKey: string): OutgoingMessage["keyboard"] {
+  return [
+    [{ label: fa.formMoveUp, callbackData: `${cb.formFieldMove}:up:${stableKey}` }, { label: fa.formMoveDown, callbackData: `${cb.formFieldMove}:down:${stableKey}` }],
+    [{ label: fa.formMoveFirst, callbackData: `${cb.formFieldMove}:first:${stableKey}` }, { label: fa.formMoveLast, callbackData: `${cb.formFieldMove}:last:${stableKey}` }],
+    [{ label: fa.formDeleteField, callbackData: `${cb.formFieldMove}:delete:${stableKey}`, style: "danger" }],
+    [{ label: fa.backToFieldList, callbackData: cb.formFieldsBack }],
+  ];
+}
+
+export function formFieldDeleteKeyboard(stableKey: string): OutgoingMessage["keyboard"] {
+  return [
+    [{ label: fa.formDeleteConfirm, callbackData: `${cb.formFieldDeleteConfirm}:${stableKey}`, style: "danger" }],
+    [{ label: fa.backToFieldList, callbackData: cb.formFieldsBack }],
   ];
 }
 
@@ -253,6 +302,12 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "formHome":
     case "formPreview":
     case "formAddField":
+    case "formFieldsList":
+    case "formFieldsBack":
+    case "formField":
+    case "formFieldMove":
+    case "formFieldDeleteConfirm":
+    case "formMetaEdit":
     case "profileFields":
     case "profileFieldToggle":
     case "profileFieldsSave":

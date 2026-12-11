@@ -68,8 +68,31 @@ export const fa = {
   formSavedField: (label: string) => `✅ «${label}» به فرم اضافه شد.`,
   formsEmpty: "هنوز فرمی نساخته‌اید. با «📝 ساخت فرم جدید» شروع کنید.",
   formsTitle: "📋 فرم‌های من",
-  formPreview: (title: string, fields: string[]) => `پیش‌نمایش «${title}»\n\n${fields.map((field, index) => `${index + 1}. ${field}`).join("\n")}`,
-  formPreviewHtml: (title: string, fields: string[]) => `<h3>👁️ پیش‌نمایش فرم</h3><p><b>${title}</b></p>${fields.map((field, index) => `<p>${index + 1}. ${field}</p>`).join("")}`,
+  formFieldsList: "📋 لیست سوال‌ها",
+  formEditTitle: "✏️ عنوان فرم",
+  formEditIntro: "✏️ مقدمه",
+  formEditOutro: "✏️ متن پایان",
+  formAskMetaTitle: "عنوان جدید فرم را بنویسید (۲ تا ۸۰ کاراکتر):",
+  formAskMetaIntro: "متن مقدمه را بنویسید (حداکثر ۱۰۰۰ کاراکتر). برای خالی کردن «—» بنویسید:",
+  formAskMetaOutro: "متن پایان را بنویسید (حداکثر ۱۰۰۰ کاراکتر). برای خالی کردن «—» بنویسید:",
+  formMetaSaved: "✅ ذخیره شد.",
+  formMoveUp: "⬆️ یک قدم بالا",
+  formMoveDown: "⬇️ یک قدم پایین",
+  formMoveFirst: "⏫ انتقال به اول",
+  formMoveLast: "⏬ انتقال به انتها",
+  formDeleteField: "🗑️ حذف سوال",
+  formDeleteConfirm: "🗑️ بله، حذف کن",
+  formFieldDeleted: "🗑️ سوال حذف شد.",
+  formMoveBlocked: "این جابه‌جایی ترتیب شرطی سوال‌ها را به هم می‌زند؛ اول سوال وابسته را جابه‌جا کنید.",
+  formDeleteBlocked: "سوال‌های دیگری به این سوال وابسته‌اند؛ اول شرط آن‌ها را حذف کنید.",
+  backToFieldList: "↩️ بازگشت به لیست سوال‌ها",
+  formFieldsEmpty: "هنوز سوالی به این فرم اضافه نشده است.",
+  formPreview: (title: string, lines: string[], intro?: string | null, outro?: string | null) =>
+    `پیش‌نمایش «${title}»\n\n${intro ? `${intro}\n\n` : ""}${lines.join("\n") || fa.formFieldsEmpty}${outro ? `\n\n${outro}` : ""}`,
+  formPreviewHtml: (title: string, lines: string[], intro?: string | null, outro?: string | null) => {
+    const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return `<h3>👁️ پیش‌نمایش فرم</h3><p><b>${esc(title)}</b></p>${intro ? `<p>${esc(intro)}</p>` : ""}${lines.length ? lines.map((l) => `<p>${esc(l)}</p>`).join("") : `<p>${fa.formFieldsEmpty}</p>`}${outro ? `<p>${esc(outro)}</p>` : ""}`;
+  },
   fieldListEmpty: "هنوز سوالی به این فرم اضافه نشده است.",
   saveValue: (key: string, value: string) => `«${key}» به «${value}» به‌روزرسانی شد.`,
   backToMenu: "🏠 بازگشت به منو",
@@ -154,6 +177,12 @@ export const cb = {
   profileFields: "fpp",
   profileFieldToggle: "fptg",
   profileFieldsSave: "fps",
+  formFieldsList: "fls",
+  formField: "fmo",
+  formFieldMove: "fmv",
+  formFieldDeleteConfirm: "fmvd",
+  formFieldsBack: "flb",
+  formMetaEdit: "fem",
   fieldTypeValue: "ftv",
   fieldRequired: "frq",
   fieldAdd: "ffa",
@@ -174,6 +203,12 @@ export type ParsedCallback =
   | { kind: "profileFieldToggle"; key: string }
   | { kind: "fieldTypeValue"; value: string }
   | { kind: "fieldRequired"; required: boolean }
+  | { kind: "formFieldsList"; formId: string }
+  | { kind: "formFieldsBack" }
+  | { kind: "formField"; stableKey: string }
+  | { kind: "formFieldMove"; action: "up" | "down" | "first" | "last" | "delete"; stableKey: string }
+  | { kind: "formFieldDeleteConfirm"; stableKey: string }
+  | { kind: "formMetaEdit"; which: "title" | "intro" | "outro"; formId: string }
   | { kind: "ticketResolve"; decision: "approve" | "reject"; ticketId: string }
   | { kind: "profileField"; key: string }
   | { kind: "profileChoice"; key: string; value: string }
@@ -206,6 +241,17 @@ export function parseCallback(data: string): ParsedCallback {
   if (fieldRequired) return { kind: "fieldRequired", required: fieldRequired[1] === "1" };
   const profileFieldToggle = data.match(/^fptg:([a-z_]+)$/);
   if (profileFieldToggle) return { kind: "profileFieldToggle", key: profileFieldToggle[1]! };
+  const formFieldsList = data.match(new RegExp(`^${cb.formFieldsList}:(${UUID_RE})$`));
+  if (formFieldsList) return { kind: "formFieldsList", formId: formFieldsList[1]! };
+  const formMetaEdit = data.match(new RegExp(`^${cb.formMetaEdit}:(title|intro|outro):(${UUID_RE})$`));
+  if (formMetaEdit) return { kind: "formMetaEdit", which: formMetaEdit[1] as "title" | "intro" | "outro", formId: formMetaEdit[2]! };
+  const formFieldDeleteConfirm = data.match(/^fmvd:([a-z][a-z0-9_]*)$/);
+  if (formFieldDeleteConfirm) return { kind: "formFieldDeleteConfirm", stableKey: formFieldDeleteConfirm[1]! };
+  const formFieldMove = data.match(/^fmv:(up|down|first|last|delete):([a-z][a-z0-9_]*)$/);
+  if (formFieldMove) return { kind: "formFieldMove", action: formFieldMove[1] as "up" | "down" | "first" | "last" | "delete", stableKey: formFieldMove[2]! };
+  const formField = data.match(/^fmo:([a-z][a-z0-9_]*)$/);
+  if (formField) return { kind: "formField", stableKey: formField[1]! };
+  if (data === cb.formFieldsBack) return { kind: "formFieldsBack" };
   if (data === cb.createForm) return { kind: "createForm" };
   if (data === cb.myForms) return { kind: "myForms" };
   if (data === cb.fieldType) return { kind: "fieldType" };

@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  deleteFormField,
+  isPhantomIntro,
+  managedFields,
+  moveFormField,
+  nextStableKey,
   normalizeFormAnswer,
   validateFormAnswer,
   validateFormDefinition,
   visibleFields,
   type FormDefinition,
 } from "../src/core/forms";
-import { createForm, createFormVersion, getFormWithDefinition, listFormsByCreator } from "../src/db/forms";
-import { fieldTypeKeyboard, formHomeKeyboard, profileFieldPickerKeyboard } from "../src/core/handlers";
+import { createForm, createFormVersion, getFormWithDefinition, listFormsByCreator, updateFormMeta } from "../src/db/forms";
+import { fieldListKeyboard, fieldTypeKeyboard, formFieldKeyboard, formHomeKeyboard, numberedFieldLines, profileFieldPickerKeyboard } from "../src/core/handlers";
+import { fa } from "../src/platforms/telegram/texts";
 
 type Row = Record<string, unknown>;
 
@@ -67,17 +73,30 @@ class FakeStatement {
   async run() {
     const sql = this.normalized();
     if (sql.startsWith("INSERT INTO forms")) {
-      const [id, creator, title, description, created, updated] = this.args as string[];
+      const [id, creator, title, description, outro, created, updated] = this.args as (string | null)[];
       this.db.forms.set(id!, {
         id,
         creator_user_id: creator,
         title,
         description,
+        outro,
         status: "draft",
         current_version: 1,
         created_at: created,
         updated_at: updated,
       });
+      return {};
+    }
+    if (sql.startsWith("UPDATE forms SET") && sql.includes("WHERE id = ?")) {
+      const cols = [...sql.matchAll(/(\w+) = \?/g)].map((m) => m[1]!);
+      const formId = this.args[this.args.length - 1] as string;
+      const form = this.db.forms.get(formId);
+      if (form) {
+        cols.forEach((col, i) => {
+          const key = col === "updated_at" ? "updated_at" : col;
+          form[key] = this.args[i];
+        });
+      }
       return {};
     }
     if (sql.startsWith("INSERT INTO form_versions")) {
@@ -270,5 +289,81 @@ describe("form builder keyboards (single profile entry, ✅/❌ picker)", () => 
   it("profile picker has no save button", () => {
     const kb = profileFieldPickerKeyboard("123e4567-e89b-12d3-a456-426614174000", [])!;
     expect(kb.flat().some((b) => b!.callbackData === "fps")).toBe(false);
+  });
+
+  it("form home exposes field list + title/intro/outro editors", () => {
+    const flat = formHomeKeyboard("123e4567-e89b-12d3-a456-426614174000")!.flat();
+    const data = flat.map((b) => b!.callbackData);
+    expect(data.some((d) => d.startsWith("fls:"))).toBe(true);
+    expect(data).toContain("fem:title:123e4567-e89b-12d3-a456-426614174000");
+    expect(data).toContain("fem:intro:123e4567-e89b-12d3-a456-426614174000");
+    expect(data).toContain("fem:outro:123e4567-e89b-12d3-a456-426614174000");
+  });
+});
+
+describe("preview numbering, phantom intro, reorder", () => {
+  it("Persian numbers once, skipped for info/heading, phantom hidden", () => {
+    const fields = [
+      { stableKey: "intro", label: "مقدمه", type: "info" as const, required: false },
+      { stableKey: "a", label: "سوال یک", type: "short_text" as const, required: true },
+      { stableKey: "h", label: "بخش دو", type: "heading" as const, required: false },
+      { stableKey: "b", label: "سوال دو", type: "number" as const, required: false },
+    ];
+    expect(numberedFieldLines(fields)).toEqual(["۱. سوال یک", "بخش دو", "۲. سوال دو"]);
+    expect(isPhantomIntro(fields[0]!)).toBe(true);
+    expect(managedFields(fields)).toHaveLength(3);
+    const preview = fa.formPreview("فرم", numberedFieldLines(fields));
+    expect(preview).toContain("۱. سوال یک");
+    expect(preview).not.toContain("1. 1.");
+    expect(preview).not.toContain("مقدمه");
+  });
+
+  it("empty drafts are valid; nextStableKey never collides after deletes", () => {
+    expect(validateFormDefinition({ fields: [] })).toEqual([]);
+    expect(nextStableKey([{ stableKey: "field_1", label: "a", type: "short_text", required: false }, { stableKey: "field_3", label: "b", type: "short_text", required: false }])).toBe("field_4");
+  });
+
+  it("moves jump to first/last and refuse to break conditions", () => {
+    expect(moveFormField(definition.fields, "interest", "first")!.map((f) => f.stableKey)[0]).toBe("interest");
+    expect(moveFormField(definition.fields, "phone_number", "down")!.map((f) => f.stableKey).indexOf("phone_number")).toBe(3);
+    // Moving the parent below its dependent would break the condition too
+    expect(moveFormField(definition.fields, "needs_transport", "down")).toBeNull();
+    // transport_detail depends on needs_transport: moving it before its parent is refused
+    expect(moveFormField(definition.fields, "transport_detail", "first")).toBeNull();
+    expect(moveFormField(definition.fields, "needs_transport", "up")).toBeNull(); // already first
+  });
+
+  it("delete refuses when a condition depends on the field", () => {
+    expect(deleteFormField(definition.fields, "needs_transport")).toBeNull();
+    expect(deleteFormField(definition.fields, "interest")!.map((f) => f.stableKey)).not.toContain("interest");
+  });
+
+  it("field list labels match preview numbering", () => {
+    const kb = fieldListKeyboard("123e4567-e89b-12d3-a456-426614174000", definition.fields)!;
+    const labels = kb.flat().map((b) => b!.label);
+    expect(labels[0]).toBe("۱. آیا وسیله رفت‌وآمد دارید؟");
+    expect(labels[1]).toBe("۲. جزئیات وسیله");
+    expect(kb.flat().some((b) => b!.callbackData.startsWith("fmo:"))).toBe(true);
+  });
+
+  it("field sheet offers jump moves, delete, and back", () => {
+    const data = formFieldKeyboard("field_1")!.flat().map((b) => b!.callbackData);
+    expect(data).toContain("fmv:first:field_1");
+    expect(data).toContain("fmv:last:field_1");
+    expect(data).toContain("fmv:delete:field_1");
+    expect(data).toContain("flb");
+  });
+
+  it("title/intro/outro metadata updates without a new version", async () => {
+    const fake = db();
+    const created = await createForm(fake, "creator-1", "فرم تست", { fields: [] });
+    expect(created.description).toBeNull();
+    expect(created.outro).toBeNull();
+    await updateFormMeta(fake, created.id, { title: "عنوان جدید", description: "مقدمه تازه", outro: "پایان" });
+    const reloaded = await getFormWithDefinition(fake, created.id);
+    expect(reloaded?.title).toBe("عنوان جدید");
+    expect(reloaded?.description).toBe("مقدمه تازه");
+    expect(reloaded?.outro).toBe("پایان");
+    expect(reloaded?.currentVersion).toBe(1);
   });
 });

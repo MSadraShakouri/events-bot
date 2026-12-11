@@ -19,6 +19,7 @@ export interface StoredForm {
   creatorUserId: string;
   title: string;
   description: string | null;
+  outro: string | null;
   status: "draft" | "published" | "archived";
   currentVersion: number;
   createdAt: string;
@@ -35,6 +36,7 @@ interface FormRow {
   creator_user_id: string;
   title: string;
   description: string | null;
+  outro?: string | null;
   status: StoredForm["status"];
   current_version: number;
   created_at: string;
@@ -71,6 +73,7 @@ function toStoredForm(row: FormRow): StoredForm {
     creatorUserId: row.creator_user_id,
     title: row.title,
     description: row.description,
+    outro: row.outro ?? null,
     status: row.status,
     currentVersion: row.current_version,
     createdAt: row.created_at,
@@ -105,6 +108,7 @@ export async function createForm(
   title: string,
   definition: FormDefinition,
   description?: string,
+  outro?: string,
 ): Promise<StoredFormWithDefinition> {
   assertValidDefinition(definition);
   if (!title.trim()) throw new Error("عنوان فرم نمی‌تواند خالی باشد.");
@@ -116,10 +120,10 @@ export async function createForm(
   await db.batch([
     db
       .prepare(
-        `INSERT INTO forms (id, creator_user_id, title, description, status, current_version, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'draft', 1, ?, ?)`,
+        `INSERT INTO forms (id, creator_user_id, title, description, outro, status, current_version, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'draft', 1, ?, ?)`,
       )
-      .bind(formId, creatorUserId, title.trim(), description?.trim() || null, ts, ts),
+      .bind(formId, creatorUserId, title.trim(), description?.trim() || null, outro?.trim() || null, ts, ts),
     db
       .prepare(
         `INSERT INTO form_versions (id, form_id, version_number, definition_json, is_current, created_at)
@@ -153,6 +157,7 @@ export async function createForm(
     creatorUserId,
     title: title.trim(),
     description: description?.trim() || null,
+    outro: outro?.trim() || null,
     status: "draft",
     currentVersion: 1,
     createdAt: ts,
@@ -247,6 +252,23 @@ export async function getFormWithDefinition(db: D1Database, formId: string): Pro
     versionId: versionRow.id,
     definition: definitionFromRows(fieldRows.results),
   };
+}
+
+/** Title/intro/outro are form metadata, not a new version (PLAN §5.2 covers fields). */
+export async function updateFormMeta(
+  db: D1Database,
+  formId: string,
+  meta: { title?: string; description?: string | null; outro?: string | null },
+): Promise<void> {
+  const sets: string[] = [];
+  const args: unknown[] = [];
+  if (meta.title !== undefined) { sets.push("title = ?"); args.push(meta.title.trim()); }
+  if (meta.description !== undefined) { sets.push("description = ?"); args.push(meta.description?.trim() || null); }
+  if (meta.outro !== undefined) { sets.push("outro = ?"); args.push(meta.outro?.trim() || null); }
+  if (!sets.length) return;
+  sets.push("updated_at = ?");
+  args.push(now(), formId);
+  await db.prepare(`UPDATE forms SET ${sets.join(", ")} WHERE id = ?`).bind(...args).run();
 }
 
 export async function listFormsByCreator(db: D1Database, creatorUserId: string): Promise<StoredForm[]> {
