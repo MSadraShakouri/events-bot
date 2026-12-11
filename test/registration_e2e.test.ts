@@ -247,6 +247,27 @@ describe("registration journey (integration)", () => {
     await hit(cbBody(uid++, "mr", `cq${uid}`));
   });
 
+  it("capacity 1: first submit wins the seat, second goes waitlisted (atomic §10)", async () => {
+    const db = new FakeDB();
+    // Cap the event at one seat for this scenario.
+    db.events.get(U)!.capacity = 1;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true }))));
+    let uid = 200;
+    const hit = (body: string) => worker.fetch(post(body), env(db) as never);
+    const fill = async (fromId: number) => {
+      let n = 300 + fromId * 10;
+      await hit(msgBody(n++, "/start", fromId));
+      await hit(cbBody(n++, `ast:${F}`, `cq${n}`, fromId));
+      await hit(msgBody(n++, "پاسخ", fromId));
+      await hit(cbBody(n++, "asm", `cq${n}`, fromId));
+    };
+    await fill(11);
+    await fill(12);
+    expect(db.apps).toHaveLength(2);
+    const statuses = db.apps.map((a) => a.status).sort();
+    expect(statuses).toEqual(["submitted", "waitlisted"]);
+  });
+
   it("withdraw from draft returns to withdrawn and removes abandonment rows", async () => {
     const db = new FakeDB();
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true }))));
