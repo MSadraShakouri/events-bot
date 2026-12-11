@@ -192,3 +192,31 @@ export function isFinishedOrArchived(e: { status: EventStatus; endsAt: string | 
 export function canCancelEvent(actorUserId: string, creatorUserId: string): boolean {
   return actorUserId === creatorUserId;
 }
+
+/**
+ * Event operator (§16.6): the creator, or a co-organizer of this event.
+ * Operators run the event (edit content/forms, publish, FAQs); they may
+ * NOT cancel/delete it (creator only, §8.4) or manage the roster.
+ */
+export function canOperateEvent(actorUserId: string, creatorUserId: string, isCoOrganizer: boolean): boolean {
+  return actorUserId === creatorUserId || isCoOrganizer;
+}
+
+/** Only the creator adds/removes co-organizers (§16.6). */
+export function canManageCoOrganizers(actorUserId: string, creatorUserId: string): boolean {
+  return actorUserId === creatorUserId;
+}
+
+/** Only organization admins appoint/remove members (§16.1); representatives cannot. */
+export function canManageOrgMembers(role: OrgRole | null | undefined): boolean {
+  return role === "admin";
+}
+
+/** FAQ limits (§15): short question + answer. Returns a Persian error or null. */
+export function validateFaq(question: string, answer: string): string | null {
+  const q = question.trim();
+  const a = answer.trim();
+  if (!q || q.length > 200) return "پرسش باید بین ۱ تا ۲۰۰ کاراکتر باشد.";
+  if (!a || a.length > 1000) return "پاسخ باید بین ۱ تا ۱۰۰۰ کاراکتر باشد.";
+  return null;
+}

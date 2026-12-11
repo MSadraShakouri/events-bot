@@ -5,7 +5,7 @@ Kharazmi University activity discovery & registration bot — Telegram first
 
 Product spec: **[PLAN.md](./PLAN.md)** (the single source of truth — §1–§20).
 
-## Status: Phase 0 skeleton ✅
+## Status: Phase 3 ✅ (co-organizers, FAQ UI, org members done 2026-12-11; Phase 4 next)
 
 - Webhook Working at `POST /webhook/telegram`, secret-verified, deduplicated
   by `(platform, update_id)` (PLAN §19).
@@ -70,7 +70,7 @@ npm run typecheck && npm test
 | 0 ✅ | Skeleton: webhook, dedup, /start, menu, D1 identity/profile |
 | 1 | Telegram account linking/recovery + 14-field profile editing (§3) |
 | 2 | Form builder + form versions (§5) |
-| 3 | Events, tags, discovery, organizations & publication approval (§6, §16) — **UI done**: events-only create hub, title-only event creation, forms live under their event (0007: one form ↔ one event, many forms per event), orgs optional until publish (choose-or-create in the event's orgs menu, inbox under «اطلاعات شخصی من») |
+| 3 ✅ | Events, tags, discovery, organizations & publication approval (§6, §16) — **UI done**: events-only create hub, title-only event creation, forms live under their event (0007: one form ↔ one event, many forms per event), orgs optional until publish (choose-or-create in the event's orgs menu, inbox under «اطلاعات شخصی من»); **gaps closed (0008)**: event co-organizers (§16.6, operators except cancel/roster), FAQ management + participant display (§15), org member appoint/remove by admins with last-admin guard (§16.1) |
 | 4 | Registration workflow, capacity/waitlist, payments/refunds (§7–§10) |
 | 5 | Messaging/reminders/announcements, exports, feedback (§12, §14, §17) |
 | — | Bale adapter (§20 open question) |

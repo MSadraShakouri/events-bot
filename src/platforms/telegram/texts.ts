@@ -195,6 +195,34 @@ export const fa = {
   orgDecided: "✅ تصمیم شما ثبت شد.",
   orgRoleAdmin: "ادمین",
   orgRoleRep: "نماینده",
+  // --- Phase 3 gaps: FAQs (§15), co-organizers (§16.6), org members (§16.1) ---
+  eventFaqs: "❓ پرسش‌های متداول",
+  eventFaqAdd: "➕ افزودن پرسش",
+  eventFaqAskQ: "متن پرسش را بنویسید (حداکثر ۲۰۰ کاراکتر):",
+  eventFaqAskA: "پاسخ را بنویسید (حداکثر ۱۰۰۰ کاراکتر):",
+  eventFaqSaved: "✅ پرسش ذخیره شد.",
+  eventFaqDeleted: "🗑️ پرسش حذف شد.",
+  eventFaqEmpty: "هنوز پرسش متداولی ثبت نشده است.",
+  eventFaqDelete: "🗑️ حذف",
+  eventCoorgs: "👥 هم‌سازمان‌دهنده‌ها",
+  eventCoorgAdd: "➕ افزودن هم‌سازمان‌دهنده",
+  eventCoorgAskId: "آیدی عددی یا @یوزرنیم فرد را بنویسید (باید قبلاً بات را استارت زده باشد):",
+  eventCoorgAdded: "✅ هم‌سازمان‌دهنده اضافه شد.",
+  eventCoorgRemoved: "🗑️ هم‌سازمان‌دهنده حذف شد.",
+  eventCoorgEmpty: "هنوز هم‌سازمان‌دهنده‌ای برای این فعالیت نیست.",
+  eventCoorgCreator: "سازنده فعالیت",
+  eventCoorgDenied: "فقط سازنده فعالیت می‌تواند هم‌سازمان‌دهنده اضافه یا حذف کند.",
+  eventCoorgRemove: "🗑️ حذف",
+  orgMembers: "👥 اعضای سازمان",
+  orgMemberAdd: "➕ افزودن عضو",
+  orgMemberAskId: "آیدی عددی یا @یوزرنیم فرد را بنویسید (باید قبلاً بات را استارت زده باشد):",
+  orgMemberAskRole: "نقش این عضو چه باشد؟",
+  orgMemberAdded: "✅ عضو اضافه شد.",
+  orgMemberRemoved: "🗑️ عضو حذف شد.",
+  orgMemberRemove: "🗑️ حذف",
+  orgMembersEmpty: "هنوز عضوی ثبت نشده است.",
+  orgAdminOnly: "فقط ادمین سازمان به این بخش دسترسی دارد.",
+  userNotFound: "کاربری با این آیدی پیدا نشد. آیدی عددی یا @یوزرنیم فردی را وارد کنید که قبلاً بات را استارت زده باشد.",
   approvalPending: "⏳ در انتظار",
   approvalApproved: "✅ تأییدشده",
   approvalRejected: "❌ ردشده",
@@ -320,6 +348,17 @@ export const cb = {
   orgCreate: "oc",
   myOrgs: "mo",
   orgHome: "oh",
+  eventFaqs: "efa",
+  eventFaqAdd: "efad",
+  eventFaqDelete: "efx",
+  eventCoorgs: "eco",
+  eventCoorgAdd: "ecoa",
+  eventCoorgRemove: "ecor",
+  orgMembers: "om",
+  orgMemberAdd: "oma",
+  orgMemberRemove: "omx",
+  orgMemberRoleAdmin: "omra",
+  orgMemberRoleRep: "omrr",
   orgApprove: "oa",
   orgReject: "or",
   tagToggle: "tg",
@@ -385,6 +424,16 @@ export type ParsedCallback =
   | { kind: "myOrgs" }
   | { kind: "findClearTags" }
   | { kind: "orgHome"; orgId: string }
+  | { kind: "eventFaqs"; eventId: string }
+  | { kind: "eventFaqAdd" }
+  | { kind: "eventFaqDelete"; faqId: string }
+  | { kind: "eventCoorgs"; eventId: string }
+  | { kind: "eventCoorgAdd" }
+  | { kind: "eventCoorgRemove"; userId: string }
+  | { kind: "orgMembers"; orgId: string }
+  | { kind: "orgMemberAdd" }
+  | { kind: "orgMemberRemove"; userId: string }
+  | { kind: "orgMemberRole"; role: "admin" | "representative" }
   | { kind: "orgApprove"; eventId: string }
   | { kind: "orgReject"; eventId: string }
   | { kind: "tagToggle"; index: number }
@@ -469,6 +518,23 @@ export function parseCallback(data: string): ParsedCallback {
   if (eventRegister) return { kind: "eventRegister", eventId: eventRegister[1]! };
   const orgHome = data.match(new RegExp(`^${cb.orgHome}:(${UUID_RE})$`));
   if (orgHome) return { kind: "orgHome", orgId: orgHome[1]! };
+  const eventFaqs = data.match(new RegExp(`^${cb.eventFaqs}:(${UUID_RE})$`));
+  if (eventFaqs) return { kind: "eventFaqs", eventId: eventFaqs[1]! };
+  const eventFaqDelete = data.match(new RegExp(`^${cb.eventFaqDelete}:(${UUID_RE})$`));
+  if (eventFaqDelete) return { kind: "eventFaqDelete", faqId: eventFaqDelete[1]! };
+  const eventCoorgs = data.match(new RegExp(`^${cb.eventCoorgs}:(${UUID_RE})$`));
+  if (eventCoorgs) return { kind: "eventCoorgs", eventId: eventCoorgs[1]! };
+  const eventCoorgRemove = data.match(new RegExp(`^${cb.eventCoorgRemove}:(${UUID_RE})$`));
+  if (eventCoorgRemove) return { kind: "eventCoorgRemove", userId: eventCoorgRemove[1]! };
+  const orgMembers = data.match(new RegExp(`^${cb.orgMembers}:(${UUID_RE})$`));
+  if (orgMembers) return { kind: "orgMembers", orgId: orgMembers[1]! };
+  const orgMemberRemove = data.match(new RegExp(`^${cb.orgMemberRemove}:(${UUID_RE})$`));
+  if (orgMemberRemove) return { kind: "orgMemberRemove", userId: orgMemberRemove[1]! };
+  if (data === cb.eventFaqAdd) return { kind: "eventFaqAdd" };
+  if (data === cb.eventCoorgAdd) return { kind: "eventCoorgAdd" };
+  if (data === cb.orgMemberAdd) return { kind: "orgMemberAdd" };
+  if (data === cb.orgMemberRoleAdmin) return { kind: "orgMemberRole", role: "admin" };
+  if (data === cb.orgMemberRoleRep) return { kind: "orgMemberRole", role: "representative" };
   const tagToggle = data.match(/^tg:(\d{1,3})$/);
   if (tagToggle) return { kind: "tagToggle", index: Number(tagToggle[1]) };
   const publishC = data.match(new RegExp(`^${cb.eventPublish}:(${UUID_RE})$`));

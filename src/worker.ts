@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { claimUpdate, ensureUser, findUserId, findUserIdByUsername, getLinkedAccounts, getPlatformUid } from "./db/users";
+import { claimUpdate, ensureUser, findUserByIdentifier, findUserId, findUserIdByUsername, getLinkedAccounts, getPlatformUid } from "./db/users";
 import { getProfile, updateProfileField } from "./db/profile";
 import { getFlow, saveFlow, clearFlow } from "./db/flow";
 import { createLinkCode, consumeLinkCode, unlinkAccount } from "./db/link";
@@ -8,7 +8,7 @@ import { TelegramClient, mainMenuKeyboard, type BotClient, type TelegramUpdate }
 import { BaleClient } from "./platforms/bale/client";
 import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, formsKeyboard, fieldTypeKeyboard, formHomeKeyboard, profileFieldPickerKeyboard, FLOW_PROFILE, FLOW_RECOVERY, FLOW_FORM_BUILDER, FLOW_EVENT_BUILDER, FLOW_ORG_BUILDER, FLOW_DISCOVERY, FORM_FIELD_TYPES, eventHomeKeyboard, eventFormsKeyboard, tagFilterKeyboard, eventOrgsKeyboard } from "./core/handlers";
 import { isFinishedOrArchived, jalaliToIso, isoToJalali, jalaliPartsNeedConfirmation, normalizeSupportContact, parseJalaliDateTime } from "./core/events";
-import { createEvent, getEventWithAssociations, getOrganizationRole, listEventsByCreator, listOrganizations, listOrganizationsForUser, listPublishedEventsByOrganization, listTags, listPendingApprovals, setEventOrganization, updateEvent, publishEvent, unpublishEvent, cancelEvent, setEventHidden, decideAssociation, createOrganization, addOrganizationMember, searchDiscoverableEvents, type StoredEventWithAssociations } from "./db/events";
+import { createEvent, getEventWithAssociations, getOrganizationRole, listEventsForUser, listOrganizations, listOrganizationsForUser, listPublishedEventsByOrganization, listTags, listPendingApprovals, setEventOrganization, updateEvent, publishEvent, unpublishEvent, cancelEvent, setEventHidden, decideAssociation, createOrganization, addOrganizationMember, searchDiscoverableEvents, isEventOperator, listEventCoOrganizers, addEventCoOrganizer, removeEventCoOrganizer, listEventFaqs, addEventFaq, deleteEventFaq, listOrganizationMembers, addOrganizationMemberByActor, removeOrganizationMember, type StoredEventWithAssociations } from "./db/events";
 import { FIELD_BY_KEY, ORDERED_FIELDS, displayValue, canonicalPhone, parseBirthday, toLatinDigits, toPersianDigits } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
 import { createForm, createFormVersion, getFormWithDefinition, listFormsByCreator, listFormsByEvent, updateFormMeta } from "./db/forms";
@@ -19,6 +19,24 @@ import type { IncomingCallback, IncomingMessage, OutgoingMessage } from "./core/
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+/**
+ * Operator check (§16.6): creator or co-organizer of the event. Forms defer
+ * to their event; a form's own creator always operates it (covers forms
+ * created by the event creator before co-organizers existed).
+ */
+async function canOperateForm(env: Env, form: { creatorUserId: string; eventId?: string | null }, userId: string): Promise<boolean> {
+  if (form.creatorUserId === userId) return true;
+  if (!form.eventId) return false;
+  const event = await getEventWithAssociations(env.DB, form.eventId);
+  return !!event && isEventOperator(env.DB, event, userId);
+}
+
+async function eventOperatorPanelGate(env: Env, eventId: string, userId: string): Promise<StoredEventWithAssociations | null> {
+  const event = await getEventWithAssociations(env.DB, eventId);
+  if (!event || !(await isEventOperator(env.DB, event, userId))) return null;
+  return event;
+}
 
 /** Telegram and Bale are peers (PLAN §1): same core, different adapter. */
 function makeClient(env: Env, platform: Platform): BotClient | null {
@@ -149,7 +167,7 @@ async function formsPanel(env: Env, chatId: string, userId: string): Promise<Out
 
 async function formHomePanel(env: Env, chatId: string, userId: string, formId: string): Promise<OutgoingMessage | null> {
   const form = await getFormWithDefinition(env.DB, formId);
-  if (!form || form.creatorUserId !== userId) return null;
+  if (!form || !(await canOperateForm(env, form, userId))) return null;
   return {
     chatId,
     text: fa.crumbLine(fa.crumbForms, `${fa.formHome}: ${form.title}`),
@@ -182,7 +200,7 @@ async function syncProfileSelection(env: Env, formId: string, pickerKeys: string
 
 async function fieldListPanel(env: Env, chatId: string, userId: string, formId: string): Promise<OutgoingMessage | null> {
   const form = await getFormWithDefinition(env.DB, formId);
-  if (!form || form.creatorUserId !== userId) return null;
+  if (!form || !(await canOperateForm(env, form, userId))) return null;
   const fields = managedFields(form.definition.fields);
   return {
     chatId,
@@ -194,7 +212,7 @@ async function fieldListPanel(env: Env, chatId: string, userId: string, formId: 
 
 async function formFieldPanel(env: Env, chatId: string, userId: string, formId: string, stableKey: string, notice?: string): Promise<OutgoingMessage | null> {
   const form = await getFormWithDefinition(env.DB, formId);
-  if (!form || form.creatorUserId !== userId) return null;
+  if (!form || !(await canOperateForm(env, form, userId))) return null;
   const fields = managedFields(form.definition.fields);
   const index = fields.findIndex((f) => f.stableKey === stableKey);
   if (index < 0) return fieldListPanel(env, chatId, userId, formId);
@@ -280,8 +298,8 @@ function eventSummaryHtml(e: StoredEventWithAssociations): string {
 }
 
 async function eventHomePanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
-  const e = await getEventWithAssociations(env.DB, eventId);
-  if (!e || e.creatorUserId !== userId) return null;
+  const e = await eventOperatorPanelGate(env, eventId, userId);
+  if (!e) return null;
   const status = e.isHidden ? fa.statusHidden : e.status === "published" ? fa.statusPublished : e.status === "cancelled" ? fa.statusCancelled : fa.statusDraft;
   const approvals = e.associations.map((a) => `${a.approvalStatus === "approved" ? fa.approvalApproved : a.approvalStatus === "rejected" ? fa.approvalRejected : fa.approvalPending}`).join("، ");
   const forms = await listFormsByEvent(env.DB, eventId);
@@ -292,6 +310,7 @@ async function eventHomePanel(env: Env, chatId: string, userId: string, eventId:
     keyboard: eventHomeKeyboard(eventId, {
       published: e.status === "published",
       cancelled: e.status === "cancelled",
+      isCreator: e.creatorUserId === userId,
       filled: [
         "title",
         ...(e.description ? ["description"] : []),
@@ -309,16 +328,18 @@ async function eventHomePanel(env: Env, chatId: string, userId: string, eventId:
 async function eventDetailPanel(env: Env, chatId: string, eventId: string): Promise<OutgoingMessage | null> {
   const e = await getEventWithAssociations(env.DB, eventId);
   if (!e) return null;
+  const faqText = e.faqs.length ? `\n\n${fa.eventFaqs}\n${e.faqs.map((f) => `❓ ${f.question}\n${f.answer}`).join("\n\n")}` : "";
+  const faqHtml = e.faqs.length ? `<h3>${fa.eventFaqs}</h3>${e.faqs.map((f) => `<p><b>❓ ${escHtml(f.question)}</b></p><p>${escHtml(f.answer)}</p>`).join("")}` : "";
   return {
     chatId,
-    text: fa.crumbLine(fa.crumbFind, eventSummaryText(e)),
-    html: fa.crumbLineHtml(fa.crumbFind, eventSummaryHtml(e)),
+    text: fa.crumbLine(fa.crumbFind, `${eventSummaryText(e)}${faqText}`),
+    html: fa.crumbLineHtml(fa.crumbFind, `${eventSummaryHtml(e)}${faqHtml}`),
     keyboard: [[{ label: fa.eventDetailRegister, callbackData: `${cb.eventRegister}:${eventId}` }], [{ label: fa.back, callbackData: cb.find }]],
   };
 }
 
 async function myEventsPanel(env: Env, chatId: string, userId: string, page = 0, archived = false): Promise<OutgoingMessage> {
-  const all = await listEventsByCreator(env.DB, userId);
+  const all = await listEventsForUser(env.DB, userId);
   const filtered = all.filter((e) => isFinishedOrArchived(e) === archived);
   const perPage = 5;
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
@@ -327,7 +348,7 @@ async function myEventsPanel(env: Env, chatId: string, userId: string, page = 0,
   const rows: OutgoingMessage["keyboard"] = [];
   if (!archived) rows.push([{ label: fa.createEvent, callbackData: cb.eventCreate }]);
   for (const e of pageEvents) {
-    rows.push([{ label: `${e.title} — ${e.isHidden ? fa.statusHidden : e.status === "published" ? fa.statusPublished : e.status === "cancelled" ? fa.statusCancelled : fa.statusDraft}`, callbackData: `${cb.eventHome}:${e.id}` }]);
+    rows.push([{ label: `${e.operatorRole === "coorganizer" ? "👥 " : ""}${e.title} — ${e.isHidden ? fa.statusHidden : e.status === "published" ? fa.statusPublished : e.status === "cancelled" ? fa.statusCancelled : fa.statusDraft}`, callbackData: `${cb.eventHome}:${e.id}` }]);
   }
   if (totalPages > 1) {
     const pager: NonNullable<OutgoingMessage["keyboard"]>[number] = [];
@@ -370,10 +391,12 @@ async function orgsPanel(env: Env, chatId: string, userId: string): Promise<Outg
   return { chatId, text: fa.crumbLine(fa.crumbInfo, orgs.length ? fa.myOrgs : fa.orgEmpty), html: fa.crumbLineHtml(fa.crumbInfo, orgs.length ? `<h3>${fa.myOrgs}</h3>` : `<h3>🏢 ${fa.myOrgs}</h3><p>${fa.orgEmpty}</p>`), keyboard: rows };
 }
 
-async function orgHomePanel(env: Env, chatId: string, orgId: string): Promise<OutgoingMessage | null> {
+async function orgHomePanel(env: Env, chatId: string, userId: string, orgId: string): Promise<OutgoingMessage | null> {
   const orgs = await listOrganizations(env.DB);
   const org = orgs.find((o) => o.id === orgId);
   if (!org) return null;
+  const myRole = await getOrganizationRole(env.DB, orgId, userId);
+  if (!myRole) return null;
   const pending = await listPendingApprovals(env.DB, orgId);
   const published = await listPublishedEventsByOrganization(env.DB, orgId);
   const rows: OutgoingMessage["keyboard"] = [];
@@ -387,14 +410,17 @@ async function orgHomePanel(env: Env, chatId: string, orgId: string): Promise<Ou
       ? { label: fa.eventRestore, callbackData: `${cb.eventRestore}:${e.id}` }
       : { label: fa.eventHide, callbackData: `${cb.eventHide}:${e.id}` }]);
   }
+  if (myRole === "admin") {
+    rows.push([{ label: fa.orgMembers, callbackData: `${cb.orgMembers}:${orgId}` }]);
+  }
   rows.push([{ label: fa.back, callbackData: cb.myOrgs }]);
   const body = pending.length ? `${fa.orgPendingTitle} (${toPersianDigits(String(pending.length))})` : fa.orgPendingEmpty;
   return { chatId, text: fa.crumbLine(fa.crumbInfo, `${org.name}\n\n${body}`), html: fa.crumbLineHtml(fa.crumbInfo, `<h3>🏢 ${escHtml(org.name)}</h3><p>${body}</p>`), keyboard: rows };
 }
 
 async function eventDatesPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
-  const e = await getEventWithAssociations(env.DB, eventId);
-  if (!e || e.creatorUserId !== userId) return null;
+  const e = await eventOperatorPanelGate(env, eventId, userId);
+  if (!e) return null;
   const lines = [
     `${fa.eventEditStart}: ${e.startsAt ? eventDateText(e.startsAt) : fa.noValueYet}`,
     `${fa.eventEditEnd}: ${e.endsAt ? eventDateText(e.endsAt) : fa.noValueYet}`,
@@ -413,8 +439,8 @@ async function eventDatesPanel(env: Env, chatId: string, userId: string, eventId
 const DATE_WHENS = ["starts_at", "ends_at", "reg_starts_at", "reg_ends_at"];
 
 async function eventFormsPanel(env: Env, chatId: string, userId: string, eventId: string, page = 0): Promise<OutgoingMessage | null> {
-  const event = await getEventWithAssociations(env.DB, eventId);
-  if (!event || event.creatorUserId !== userId) return null;
+  const event = await eventOperatorPanelGate(env, eventId, userId);
+  if (!event) return null;
   const all = await listFormsByEvent(env.DB, eventId);
   const perPage = 5;
   const totalPages = Math.max(1, Math.ceil(all.length / perPage));
@@ -451,8 +477,8 @@ async function resolveOrgForEvent(env: Env, userId: string, eventId: string, pre
 }
 
 async function eventOrgsPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
-  const event = await getEventWithAssociations(env.DB, eventId);
-  if (!event || event.creatorUserId !== userId) return null;
+  const event = await eventOperatorPanelGate(env, eventId, userId);
+  if (!event) return null;
   const orgs = await listOrganizations(env.DB);
   const linked = event.associations.map((a) => a.organizationId);
   const pending = event.associations.filter((a) => a.approvalStatus === "pending").length;
@@ -461,6 +487,74 @@ async function eventOrgsPanel(env: Env, chatId: string, userId: string, eventId:
     text: fa.crumbLine(fa.crumbEvents, `${fa.eventOrgsTitle}\n${fa.eventOrgsHint}${pending ? `\n${fa.eventOrgPending(pending)}` : ""}`),
     html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.eventOrgsTitle}</h3><p>${fa.eventOrgsHint}</p>`),
     keyboard: eventOrgsKeyboard(orgs, linked, `${cb.eventHome}:${eventId}`),
+  };
+}
+
+/** Operator FAQ management (§15): list (delete per row) + add. */
+async function eventFaqsPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
+  const event = await eventOperatorPanelGate(env, eventId, userId);
+  if (!event) return null;
+  const faqs = await listEventFaqs(env.DB, eventId);
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (const f of faqs) {
+    const q = f.question.length > 34 ? `${f.question.slice(0, 34)}…` : f.question;
+    rows.push([{ label: `❓ ${q}`, callbackData: `${cb.eventFaqDelete}:${f.id}`, style: "danger" }]);
+  }
+  rows.push([{ label: fa.eventFaqAdd, callbackData: cb.eventFaqAdd }]);
+  rows.push([{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]);
+  const body = faqs.length
+    ? `${faqs.map((f, i) => `${toPersianDigits(String(i + 1))}. ❓ ${f.question}\n${f.answer}`).join("\n\n")}`
+    : fa.eventFaqEmpty;
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbEvents, `${fa.eventFaqs}\n\n${body}`),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.eventFaqs}</h3>${faqs.map((f) => `<p><b>❓ ${escHtml(f.question)}</b></p><p>${escHtml(f.answer)}</p>`).join("") || `<p>${fa.eventFaqEmpty}</p>`}`),
+    keyboard: rows,
+  };
+}
+
+/** Co-organizer roster (§16.6): creator manages, co-organizers view read-only. */
+async function eventCoorgsPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
+  const event = await eventOperatorPanelGate(env, eventId, userId);
+  if (!event) return null;
+  const isCreator = event.creatorUserId === userId;
+  const coorgs = await listEventCoOrganizers(env.DB, eventId);
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (const c of coorgs) {
+    const row: NonNullable<OutgoingMessage["keyboard"]>[number] = [{ label: `👥 ${c.label}`, callbackData: `${cb.eventCoorgs}:${eventId}` }];
+    if (isCreator) row.push({ label: fa.eventCoorgRemove, callbackData: `${cb.eventCoorgRemove}:${c.userId}`, style: "danger" });
+    rows.push(row);
+  }
+  if (isCreator) rows.push([{ label: fa.eventCoorgAdd, callbackData: cb.eventCoorgAdd }]);
+  rows.push([{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]);
+  const lines = [`سازنده: ${fa.eventCoorgCreator}`, ...(coorgs.length ? coorgs.map((c) => `👥 ${c.label}`) : [fa.eventCoorgEmpty]), ...(isCreator ? [] : [fa.eventCoorgDenied])];
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbEvents, `${fa.eventCoorgs}\n\n${lines.join("\n")}`),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.eventCoorgs}</h3>${lines.map((l) => `<p>${escHtml(l)}</p>`).join("")}`),
+    keyboard: rows,
+  };
+}
+
+/** Org member management (§16.1): admins only; last-admin guard lives in db. */
+async function orgMembersPanel(env: Env, chatId: string, userId: string, orgId: string): Promise<OutgoingMessage | null> {
+  if ((await getOrganizationRole(env.DB, orgId, userId)) !== "admin") return null;
+  const members = await listOrganizationMembers(env.DB, orgId);
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (const m of members) {
+    rows.push([
+      { label: `${m.label} — ${m.role === "admin" ? fa.orgRoleAdmin : fa.orgRoleRep}`, callbackData: `${cb.orgMembers}:${orgId}` },
+      { label: fa.orgMemberRemove, callbackData: `${cb.orgMemberRemove}:${m.userId}`, style: "danger" },
+    ]);
+  }
+  rows.push([{ label: fa.orgMemberAdd, callbackData: cb.orgMemberAdd }]);
+  rows.push([{ label: fa.back, callbackData: `${cb.orgHome}:${orgId}` }]);
+  const body = members.length ? members.map((m) => `${m.label} — ${m.role === "admin" ? fa.orgRoleAdmin : fa.orgRoleRep}`).join("\n") : fa.orgMembersEmpty;
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbInfo, `${fa.orgMembers}\n\n${body}`),
+    html: fa.crumbLineHtml(fa.crumbInfo, `<h3>${fa.orgMembers}</h3>${members.map((m) => `<p>${escHtml(`${m.label} — ${m.role === "admin" ? fa.orgRoleAdmin : fa.orgRoleRep}`)}</p>`).join("") || `<p>${escHtml(fa.orgMembersEmpty)}</p>`}`),
+    keyboard: rows,
   };
 }
 
@@ -484,10 +578,7 @@ async function advanceFormBuilder(
       return true;
     }
     const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
-    if (eventId) {
-      const event = await getEventWithAssociations(env.DB, eventId);
-      if (!event || event.creatorUserId !== userId) return false;
-    }
+    if (eventId && !(await eventOperatorPanelGate(env, eventId, userId))) return false;
     const created = await createForm(env.DB, userId, text, { fields: [] }, undefined, undefined, eventId ?? null);
     if (eventId) await updateEvent(env.DB, eventId, { formId: created.id });
     const home = await formHomePanel(env, incoming.chatId, userId, created.id);
@@ -553,7 +644,7 @@ async function advanceFormBuilder(
     const returnToEventId = typeof context.returnToEventId === "string" ? context.returnToEventId : undefined;
     if (returnToEventId) {
       const event = await getEventWithAssociations(env.DB, returnToEventId);
-      if (event && event.creatorUserId === userId) {
+      if (event && (await isEventOperator(env.DB, event, userId))) {
         // Created and selected in the same menu: link it right away.
         await setEventOrganization(env.DB, returnToEventId, org.id, true);
         await saveFlow(env.DB, userId, incoming.platform, { flow: FLOW_EVENT_BUILDER, step: "event_orgs", context: { eventId: returnToEventId } });
@@ -572,8 +663,8 @@ async function advanceFormBuilder(
     const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
     const which = typeof context.which === "string" ? context.which : "";
     if (!eventId || !which) return false;
-    const event = await getEventWithAssociations(env.DB, eventId);
-    if (!event || event.creatorUserId !== userId) return false;
+    const event = await eventOperatorPanelGate(env, eventId, userId);
+    if (!event) return false;
     const patch: Parameters<typeof updateEvent>[2] = {};
     if (which === "title") {
       if (text.length < 2 || text.length > 120) { await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فعالیت باید بین ۲ تا ۱۲۰ کاراکتر باشد.", keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] }); return true; }
@@ -650,6 +741,72 @@ async function advanceFormBuilder(
       : await eventHomePanel(env, incoming.chatId, userId, eventId);
     if (savedPanel) await client.sendMessage(savedPanel);
     else await client.sendMessage({ chatId: incoming.chatId, text: fa.eventSaved, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] });
+    return true;
+  }
+
+  if (flow.step === "await_faq_question") {
+    const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
+    if (!eventId) return false;
+    if (!text || text.length > 200) {
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.eventFaqAskQ, keyboard: [[{ label: fa.back, callbackData: `${cb.eventFaqs}:${eventId}` }]] });
+      return true;
+    }
+    await saveFlow(env.DB, userId, incoming.platform, { flow: FLOW_EVENT_BUILDER, step: "await_faq_answer", context: { eventId, question: text } });
+    await client.sendMessage({ chatId: incoming.chatId, text: fa.eventFaqAskA, keyboard: [[{ label: fa.back, callbackData: `${cb.eventFaqs}:${eventId}` }]] });
+    return true;
+  }
+
+  if (flow.step === "await_faq_answer") {
+    const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
+    const question = typeof context.question === "string" ? context.question : "";
+    if (!eventId || !question) return false;
+    const added = await addEventFaq(env.DB, eventId, userId, question, text).catch(async (err) => {
+      await client.sendMessage({ chatId: incoming.chatId, text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: `${cb.eventFaqs}:${eventId}` }]] });
+      return null;
+    });
+    if (!added) return true;
+    await clearFlow(env.DB, userId, incoming.platform);
+    const panel = await eventFaqsPanel(env, incoming.chatId, userId, eventId);
+    if (panel) await client.sendMessage({ chatId: incoming.chatId, text: `${fa.eventFaqSaved}\n\n${panel.text}`, html: panel.html, keyboard: panel.keyboard });
+    return true;
+  }
+
+  if (flow.step === "await_coorg_identifier") {
+    const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
+    if (!eventId) return false;
+    const targetUserId = await findUserByIdentifier(env.DB, text);
+    if (!targetUserId) {
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.userNotFound, keyboard: [[{ label: fa.back, callbackData: `${cb.eventCoorgs}:${eventId}` }]] });
+      return true;
+    }
+    const added = await addEventCoOrganizer(env.DB, eventId, targetUserId, userId).then(() => true).catch(async (err) => {
+      await client.sendMessage({ chatId: incoming.chatId, text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: `${cb.eventCoorgs}:${eventId}` }]] });
+      return false;
+    });
+    if (!added) return true;
+    await clearFlow(env.DB, userId, incoming.platform);
+    const panel = await eventCoorgsPanel(env, incoming.chatId, userId, eventId);
+    if (panel) await client.sendMessage({ chatId: incoming.chatId, text: `${fa.eventCoorgAdded}\n\n${panel.text}`, html: panel.html, keyboard: panel.keyboard });
+    return true;
+  }
+
+  if (flow.step === "await_member_identifier") {
+    const orgId = typeof context.orgId === "string" ? context.orgId : undefined;
+    if (!orgId) return false;
+    const targetUserId = await findUserByIdentifier(env.DB, text);
+    if (!targetUserId) {
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.userNotFound, keyboard: [[{ label: fa.back, callbackData: `${cb.orgMembers}:${orgId}` }]] });
+      return true;
+    }
+    await saveFlow(env.DB, userId, incoming.platform, { flow: FLOW_ORG_BUILDER, step: "await_member_role", context: { orgId, targetUserId } });
+    await client.sendMessage({
+      chatId: incoming.chatId,
+      text: fa.orgMemberAskRole,
+      keyboard: [
+        [{ label: fa.orgRoleAdmin, callbackData: cb.orgMemberRoleAdmin }, { label: fa.orgRoleRep, callbackData: cb.orgMemberRoleRep }],
+        [{ label: fa.back, callbackData: `${cb.orgMembers}:${orgId}` }],
+      ],
+    });
     return true;
   }
 
@@ -996,7 +1153,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "orgHome") {
       await saveFlow(env.DB, userId, platform, { flow: FLOW_ORG_BUILDER, step: "org_home", context: { orgId: parsed.orgId } });
-      const panel = await orgHomePanel(env, chatId, parsed.orgId);
+      const panel = await orgHomePanel(env, chatId, userId, parsed.orgId);
       if (!panel) {
         await editOrSend(client, chatId, messageId, { text: fa.orgEmpty, keyboard: [[{ label: fa.back, callbackData: cb.info }]] });
       } else {
@@ -1018,7 +1175,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         await editOrSend(client, chatId, messageId, { text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: cb.info }]] });
       });
       await saveFlow(env.DB, userId, platform, { flow: FLOW_ORG_BUILDER, step: "org_home", context: { orgId } });
-      const panel = await orgHomePanel(env, chatId, orgId);
+      const panel = await orgHomePanel(env, chatId, userId, orgId);
       if (panel) await editOrSend(client, chatId, messageId, { text: `${fa.orgDecided}\n\n${panel.text}`, html: panel.html, keyboard: panel.keyboard });
       await answer();
       return;
@@ -1070,7 +1227,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "eventEdit") {
       const event = await getEventWithAssociations(env.DB, parsed.eventId);
-      if (!event || event.creatorUserId !== userId) {
+      if (!event || !(await isEventOperator(env.DB, event, userId))) {
         await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] });
       } else if (parsed.which === "form") {
         const panel = await eventFormsPanel(env, chatId, userId, parsed.eventId);
@@ -1155,7 +1312,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const eventId = flow?.flow === FLOW_EVENT_BUILDER && typeof flow.context.eventId === "string" ? flow.context.eventId : undefined;
       if (eventId) {
         const event = await getEventWithAssociations(env.DB, eventId);
-        if (event && event.creatorUserId === userId) {
+        if (event && (await isEventOperator(env.DB, event, userId))) {
           const linked = event.associations.some((a) => a.organizationId === parsed.orgId);
           await setEventOrganization(env.DB, eventId, parsed.orgId, !linked);
           const panel = await eventOrgsPanel(env, chatId, userId, eventId);
@@ -1172,7 +1329,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const eventId = typeof flow?.context.eventId === "string" ? flow.context.eventId : undefined;
       if (eventId) {
         const event = await getEventWithAssociations(env.DB, eventId);
-        if (event && event.creatorUserId === userId) {
+        if (event && (await isEventOperator(env.DB, event, userId))) {
           if (parsed.kind === "durationRecurring") {
             const curSessions = event.durationConfig?.sessions;
             await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_event_edit", context: { eventId, which: "duration_sessions" } });
@@ -1225,7 +1382,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "eventUnpublish") {
       const event = await getEventWithAssociations(env.DB, parsed.eventId);
-      if (event && event.creatorUserId === userId) {
+      if (event && (await isEventOperator(env.DB, event, userId))) {
         let failed: string | null = null;
         await unpublishEvent(env.DB, parsed.eventId, userId).catch((err) => { failed = err instanceof Error ? err.message : String(err); });
         const panel = await eventHomePanel(env, chatId, userId, parsed.eventId);
@@ -1270,8 +1427,109 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         return;
       }
       await setEventHidden(env.DB, parsed.eventId, userId, hidden).catch(() => undefined);
-      const panel = await orgHomePanel(env, chatId, orgId);
+      const panel = await orgHomePanel(env, chatId, userId, orgId);
       if (panel) await editOrSend(client, chatId, messageId, panel);
+      await answer();
+      return;
+    }
+    if (parsed.kind === "eventFaqs") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "event_faqs", context: { eventId: parsed.eventId } });
+      const panel = await eventFaqsPanel(env, chatId, userId, parsed.eventId);
+      if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "eventFaqAdd") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const eventId = flow?.flow === FLOW_EVENT_BUILDER && typeof flow.context.eventId === "string" ? flow.context.eventId : undefined;
+      if (eventId && (await eventOperatorPanelGate(env, eventId, userId))) {
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_faq_question", context: { eventId } });
+        await editOrSend(client, chatId, messageId, { text: fa.crumbLine(fa.crumbEvents, fa.eventFaqAskQ), html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.eventFaqs}</h3><p>${fa.eventFaqAskQ}</p>`), keyboard: [[{ label: fa.back, callbackData: `${cb.eventFaqs}:${eventId}` }]] });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "eventFaqDelete") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const eventId = flow?.flow === FLOW_EVENT_BUILDER && typeof flow.context.eventId === "string" ? flow.context.eventId : undefined;
+      if (eventId) {
+        const err = await deleteEventFaq(env.DB, eventId, parsed.faqId, userId).then(() => null).catch((e) => e instanceof Error ? e.message : String(e));
+        const panel = await eventFaqsPanel(env, chatId, userId, eventId);
+        if (panel) await editOrSend(client, chatId, messageId, { text: `${err ?? fa.eventFaqDeleted}\n\n${panel.text}`, html: panel.html, keyboard: panel.keyboard });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "eventCoorgs") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "event_coorgs", context: { eventId: parsed.eventId } });
+      const panel = await eventCoorgsPanel(env, chatId, userId, parsed.eventId);
+      if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "eventCoorgAdd") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const eventId = flow?.flow === FLOW_EVENT_BUILDER && typeof flow.context.eventId === "string" ? flow.context.eventId : undefined;
+      const event = eventId ? await getEventWithAssociations(env.DB, eventId) : null;
+      if (eventId && event && event.creatorUserId === userId) {
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_coorg_identifier", context: { eventId } });
+        await editOrSend(client, chatId, messageId, { text: fa.crumbLine(fa.crumbEvents, fa.eventCoorgAskId), html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.eventCoorgs}</h3><p>${fa.eventCoorgAskId}</p>`), keyboard: [[{ label: fa.back, callbackData: `${cb.eventCoorgs}:${eventId}` }]] });
+      } else if (eventId) {
+        await editOrSend(client, chatId, messageId, { text: fa.eventCoorgDenied, keyboard: [[{ label: fa.back, callbackData: `${cb.eventCoorgs}:${eventId}` }]] });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "eventCoorgRemove") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const eventId = flow?.flow === FLOW_EVENT_BUILDER && typeof flow.context.eventId === "string" ? flow.context.eventId : undefined;
+      if (eventId) {
+        const err = await removeEventCoOrganizer(env.DB, eventId, parsed.userId, userId).then(() => null).catch((e) => e instanceof Error ? e.message : String(e));
+        const panel = await eventCoorgsPanel(env, chatId, userId, eventId);
+        if (panel) await editOrSend(client, chatId, messageId, { text: `${err ?? fa.eventCoorgRemoved}\n\n${panel.text}`, html: panel.html, keyboard: panel.keyboard });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "orgMembers") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_ORG_BUILDER, step: "org_members", context: { orgId: parsed.orgId } });
+      const panel = await orgMembersPanel(env, chatId, userId, parsed.orgId);
+      if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.orgAdminOnly, keyboard: [[{ label: fa.back, callbackData: `${cb.orgHome}:${parsed.orgId}` }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "orgMemberAdd") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const orgId = flow?.flow === FLOW_ORG_BUILDER && typeof flow.context.orgId === "string" ? flow.context.orgId : undefined;
+      if (orgId && (await getOrganizationRole(env.DB, orgId, userId)) === "admin") {
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_ORG_BUILDER, step: "await_member_identifier", context: { orgId } });
+        await editOrSend(client, chatId, messageId, { text: fa.crumbLine(fa.crumbInfo, fa.orgMemberAskId), html: fa.crumbLineHtml(fa.crumbInfo, `<h3>${fa.orgMembers}</h3><p>${fa.orgMemberAskId}</p>`), keyboard: [[{ label: fa.back, callbackData: `${cb.orgMembers}:${orgId}` }]] });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "orgMemberRemove") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const orgId = flow?.flow === FLOW_ORG_BUILDER && typeof flow.context.orgId === "string" ? flow.context.orgId : undefined;
+      if (orgId) {
+        const err = await removeOrganizationMember(env.DB, orgId, parsed.userId, userId).then(() => null).catch((e) => e instanceof Error ? e.message : String(e));
+        const panel = await orgMembersPanel(env, chatId, userId, orgId);
+        if (panel) await editOrSend(client, chatId, messageId, { text: `${err ?? fa.orgMemberRemoved}\n\n${panel.text}`, html: panel.html, keyboard: panel.keyboard });
+        else await editOrSend(client, chatId, messageId, { text: err ?? fa.orgAdminOnly, keyboard: [[{ label: fa.back, callbackData: `${cb.orgHome}:${orgId}` }]] });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "orgMemberRole") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const orgId = flow?.flow === FLOW_ORG_BUILDER && typeof flow.context.orgId === "string" ? flow.context.orgId : undefined;
+      const targetUserId = flow?.flow === FLOW_ORG_BUILDER && typeof flow.context.targetUserId === "string" ? flow.context.targetUserId : undefined;
+      if (orgId && targetUserId) {
+        const err = await addOrganizationMemberByActor(env.DB, orgId, targetUserId, parsed.role, userId).then(() => null).catch((e) => e instanceof Error ? e.message : String(e));
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_ORG_BUILDER, step: "org_members", context: { orgId } });
+        const panel = await orgMembersPanel(env, chatId, userId, orgId);
+        if (panel) await editOrSend(client, chatId, messageId, { text: `${err ?? fa.orgMemberAdded}\n\n${panel.text}`, html: panel.html, keyboard: panel.keyboard });
+      }
       await answer();
       return;
     }
@@ -1377,7 +1635,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "formPreview") {
       const form = await getFormWithDefinition(env.DB, parsed.formId);
-      if (!form || form.creatorUserId !== userId) {
+      if (!form || !(await canOperateForm(env, form, userId))) {
         await editOrSend(client, chatId, messageId, { text: "این فرم پیدا نشد.", keyboard: [[{ label: fa.back, callbackData: cb.myForms }]] });
       } else {
         const lines = numberedFieldLines(form.definition.fields);
@@ -1436,7 +1694,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
           return;
         }
         const form = await getFormWithDefinition(env.DB, formId);
-        const owned = form && form.creatorUserId === userId ? form : null;
+        const owned = form && (await canOperateForm(env, form, userId)) ? form : null;
         const next = owned ? moveFormField(owned.definition.fields, parsed.stableKey, parsed.action) : null;
         if (form && next) {
           await createFormVersion(env.DB, formId, { fields: next });
@@ -1455,7 +1713,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const formId = typeof flow?.context.formId === "string" ? flow.context.formId : undefined;
       if (formId) {
         const form = await getFormWithDefinition(env.DB, formId);
-        const owned = form && form.creatorUserId === userId ? form : null;
+        const owned = form && (await canOperateForm(env, form, userId)) ? form : null;
         const next = owned ? deleteFormField(owned.definition.fields, parsed.stableKey) : null;
         if (form && next) {
           await createFormVersion(env.DB, formId, { fields: next });
@@ -1472,7 +1730,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "formMetaEdit") {
       const form = await getFormWithDefinition(env.DB, parsed.formId);
-      if (!form || form.creatorUserId !== userId) {
+      if (!form || !(await canOperateForm(env, form, userId))) {
         await editOrSend(client, chatId, messageId, { text: "این فرم پیدا نشد.", keyboard: [[{ label: fa.back, callbackData: cb.myForms }]] });
       } else {
         const prompt = parsed.which === "title" ? fa.formAskMetaTitle : parsed.which === "intro" ? fa.formAskMetaIntro : fa.formAskMetaOutro;
@@ -1521,7 +1779,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "formAddField") {
       const form = await getFormWithDefinition(env.DB, parsed.formId);
-      if (!form || form.creatorUserId !== userId) {
+      if (!form || !(await canOperateForm(env, form, userId))) {
         await editOrSend(client, chatId, messageId, { text: "این فرم پیدا نشد.", keyboard: [[{ label: fa.back, callbackData: cb.myForms }]] });
       } else {
         await saveFlow(env.DB, userId, platform, {
@@ -1540,7 +1798,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "profileFields") {
       const form = await getFormWithDefinition(env.DB, parsed.formId);
-      if (!form || form.creatorUserId !== userId) {
+      if (!form || !(await canOperateForm(env, form, userId))) {
         await editOrSend(client, chatId, messageId, { text: "این فرم پیدا نشد.", keyboard: [[{ label: fa.back, callbackData: cb.myForms }]] });
       } else {
         const picked = pickerKeysForForm(form.definition.fields);
@@ -1837,7 +2095,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
-      return json({ ok: true, bot: env.BOT_USERNAME ?? "KhuEventsBot", phase: 2 });
+      return json({ ok: true, bot: env.BOT_USERNAME ?? "KhuEventsBot", phase: 3 });
     }
 
     const tg = request.method === "POST" && url.pathname === "/webhook/telegram";

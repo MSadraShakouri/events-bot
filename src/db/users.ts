@@ -79,6 +79,27 @@ export async function findUserId(db: D1Database, platform: string, platformUserI
   return row?.user_id ?? null;
 }
 
+/**
+ * Resolve a person from a human-typed identifier (co-organizer / org-member
+ * invites, §16.1, §16.6): numeric platform UID, @username (either platform),
+ * or an internal user UUID. The person must have /start-ed the bot once so a
+ * platform_accounts row exists. Returns null when nobody matches.
+ */
+export async function findUserByIdentifier(db: D1Database, raw: string): Promise<string | null> {
+  const v = raw.trim().replace(/^@/, "");
+  if (!v) return null;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) {
+    const byId = await db.prepare(`SELECT id FROM users WHERE id = ?`).bind(v).first<{ id: string }>();
+    if (byId) return byId.id;
+  }
+  if (/^\d+$/.test(v)) {
+    const row = await db.prepare(`SELECT user_id FROM platform_accounts WHERE platform_user_id = ? LIMIT 1`).bind(v).first<{ user_id: string }>();
+    return row?.user_id ?? null;
+  }
+  const row = await db.prepare(`SELECT user_id FROM platform_accounts WHERE LOWER(username) = LOWER(?) LIMIT 1`).bind(v).first<{ user_id: string }>();
+  return row?.user_id ?? null;
+}
+
 /** Internal user id by platform username (recovery-ticket lookup), or null. */
 export async function findUserIdByUsername(db: D1Database, platform: string, username: string): Promise<string | null> {
   const row = await db

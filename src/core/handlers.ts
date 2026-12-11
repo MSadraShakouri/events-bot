@@ -61,7 +61,7 @@ export function createHubKeyboard(): OutgoingMessage["keyboard"] {
 }
 
 /** Event home: forms/orgs full-width, editors 2-per-row with filled/empty emoji (profile-grid language). */
-export function eventHomeKeyboard(eventId: string, opts: { published?: boolean; cancelled?: boolean; filled?: string[] } = {}): OutgoingMessage["keyboard"] {
+export function eventHomeKeyboard(eventId: string, opts: { published?: boolean; cancelled?: boolean; filled?: string[]; isCreator?: boolean } = {}): OutgoingMessage["keyboard"] {
   if (opts.cancelled) {
     return [[{ label: fa.back, callbackData: cb.myEvents }]];
   }
@@ -73,6 +73,8 @@ export function eventHomeKeyboard(eventId: string, opts: { published?: boolean; 
   const rows: OutgoingMessage["keyboard"] = [
     [{ label: fa.eventForms, callbackData: `${cb.eventForms}:${eventId}` }],
     [{ label: fa.eventOrgs, callbackData: `${cb.eventOrgs}:${eventId}` }],
+    [{ label: fa.eventFaqs, callbackData: `${cb.eventFaqs}:${eventId}` }],
+    [{ label: fa.eventCoorgs, callbackData: `${cb.eventCoorgs}:${eventId}` }],
     [
       { label: `📌 ${fa.eventEditTitle}`, callbackData: `${cb.eventEdit}:title:${eventId}` },
       ed("📄", fa.eventEditDesc, "description"),
@@ -90,7 +92,10 @@ export function eventHomeKeyboard(eventId: string, opts: { published?: boolean; 
   rows.push(opts.published
     ? [{ label: fa.eventUnpublish, callbackData: `${cb.eventUnpublish}:${eventId}` }]
     : [{ label: fa.eventPublish, callbackData: `${cb.eventPublish}:${eventId}` }]);
-  rows.push([{ label: fa.eventCancel, callbackData: `${cb.eventCancel}:${eventId}`, style: "danger" }]);
+  // Cancel is creator-only (§8.4, §16.6) — co-organizers never see it.
+  if (opts.isCreator !== false) {
+    rows.push([{ label: fa.eventCancel, callbackData: `${cb.eventCancel}:${eventId}`, style: "danger" }]);
+  }
   rows.push([{ label: fa.back, callbackData: cb.myEvents }]);
   return rows;
 }
@@ -488,6 +493,16 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "eventRestore":
     case "orgCreate":
     case "orgHome":
+    case "eventFaqs":
+    case "eventFaqAdd":
+    case "eventFaqDelete":
+    case "eventCoorgs":
+    case "eventCoorgAdd":
+    case "eventCoorgRemove":
+    case "orgMembers":
+    case "orgMemberAdd":
+    case "orgMemberRemove":
+    case "orgMemberRole":
     case "orgApprove":
     case "orgReject":
     case "myEvents":
@@ -509,8 +524,6 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "fieldTypeValue":
     case "fieldRequired":
       return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.myForms), keyboard: formsKeyboard() }];
-    case "backToMenu":
-      return [homeScreenMessage(cq.chatId, cq.firstName)];
     case "unknown":
       return [{ chatId: cq.chatId, text: fa.unknownCommand, keyboard: mainMenuKeyboard() }];
   }

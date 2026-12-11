@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   canCancelEvent,
   canDecidePublication,
+  canManageCoOrganizers,
+  canManageOrgMembers,
+  canOperateEvent,
+  validateFaq,
   isDiscoverable,
   isPublishable,
   isoToJalali,
@@ -16,16 +20,28 @@ import {
 import { createHubKeyboard, durationCoversKeyboard, eventDatesKeyboard, eventDurationKeyboard, eventFormsKeyboard, eventHomeKeyboard, eventOrgsKeyboard, profileMenuKeyboard, tagFilterKeyboard } from "../src/core/handlers";
 import { parseCallback } from "../src/platforms/telegram/texts";
 import {
+  addEventCoOrganizer,
+  addEventFaq,
   addOrganizationMember,
+  addOrganizationMemberByActor,
   cancelEvent,
   createEvent,
   createOrganization,
   decideAssociation,
   getEventWithAssociations,
+  deleteEventFaq,
+  isEventCoOrganizer,
+  listEventFaqs,
+  listEventsForUser,
+  listOrganizationMembers,
+  publishEvent,
+  removeEventCoOrganizer,
+  removeOrganizationMember,
   searchDiscoverableEvents,
   setEventHidden,
   unpublishEvent,
 } from "../src/db/events";
+import { findUserByIdentifier } from "../src/db/users";
 
 type Row = Record<string, unknown>;
 
@@ -42,6 +58,20 @@ class FakeStatement {
     }
     if (sql.startsWith("SELECT id, slug FROM tags")) {
       return (this.db.tags.find((t) => t.slug === this.args[0]) ?? null) as T | null;
+    }
+    if (sql.startsWith("SELECT user_id FROM event_co_organizers")) {
+      return (this.db.coorgs.find((c) => c.event_id === this.args[0] && c.user_id === this.args[1]) ?? null) as T | null;
+    }
+    if (sql.startsWith("SELECT id FROM users WHERE id = ?")) {
+      return (this.db.users.has(this.args[0] as string) ? { id: this.args[0] } : null) as T | null;
+    }
+    if (sql.startsWith("SELECT user_id FROM platform_accounts WHERE platform_user_id = ?")) {
+      const a = this.db.accounts.find((x) => x.platform_user_id === this.args[0]);
+      return (a ? { user_id: a.user_id } : null) as T | null;
+    }
+    if (sql.startsWith("SELECT user_id FROM platform_accounts WHERE LOWER(username)")) {
+      const a = this.db.accounts.find((x) => String(x.username ?? "").toLowerCase() === String(this.args[0]).toLowerCase());
+      return (a ? { user_id: a.user_id } : null) as T | null;
     }
     if (sql.startsWith("SELECT * FROM events WHERE id = ?")) {
       return (this.db.events.get(this.args[0] as string) ?? null) as T | null;
@@ -68,6 +98,22 @@ class FakeStatement {
         .filter((e) => eventIds.has(e.id as string) && (sql.includes("'pending'") ? ["draft", "published"].includes(e.status as string) : e.status === "published"))
         .map((e) => ({ ...e }) as T);
       return { results };
+    }
+    if (sql.startsWith("SELECT id, question, answer FROM event_faqs")) {
+      return { results: this.db.faqs.filter((f) => f.event_id === this.args[0]).sort((a, b) => Number(a.sort_order) - Number(b.sort_order)).map((f) => ({ id: f.id, question: f.question, answer: f.answer }) as T) };
+    }
+    if (sql.startsWith("SELECT e.*, CASE WHEN")) {
+      const uid = this.args[0];
+      const results = [...this.db.events.values()]
+        .filter((e) => e.creator_user_id === uid || this.db.coorgs.some((c) => c.event_id === e.id && c.user_id === uid))
+        .map((e) => ({ ...e, operator_role: e.creator_user_id === uid ? "creator" : "coorganizer" }) as T);
+      return { results };
+    }
+    if (sql.startsWith("SELECT eco.user_id")) {
+      return { results: this.db.coorgs.filter((c) => c.event_id === this.args[0]).map((c) => ({ user_id: c.user_id, first_name: null, last_name: null, username: this.db.accounts.find((a) => a.user_id === c.user_id)?.username ?? null }) as T) };
+    }
+    if (sql.startsWith("SELECT m.user_id")) {
+      return { results: this.db.members.filter((m) => m.organization_id === this.args[0]).map((m) => ({ user_id: m.user_id, role: m.role, first_name: null, last_name: null, username: this.db.accounts.find((a) => a.user_id === m.user_id)?.username ?? null }) as T) };
     }
     if (sql.startsWith("SELECT * FROM events WHERE creator_user_id = ?")) {
       return { results: [...this.db.events.values()].filter((e) => e.creator_user_id === this.args[0]).map((e) => ({ ...e }) as T) };
@@ -153,6 +199,28 @@ class FakeStatement {
       if (ev) { ev.status = "cancelled"; ev.updated_at = a[0]; }
       return {};
     }
+    if (sql.startsWith("INSERT OR IGNORE INTO event_co_organizers")) {
+      const [eventId, user, by, created] = a as string[];
+      if (!this.db.coorgs.some((c) => c.event_id === eventId && c.user_id === user)) this.db.coorgs.push({ event_id: eventId, user_id: user, added_by_user_id: by, created_at: created });
+      return {};
+    }
+    if (sql.startsWith("DELETE FROM event_co_organizers")) {
+      this.db.coorgs = this.db.coorgs.filter((c) => !(c.event_id === a[0] && c.user_id === a[1]));
+      return {};
+    }
+    if (sql.startsWith("DELETE FROM event_faqs")) {
+      this.db.faqs = this.db.faqs.filter((f) => !(f.id === a[0] && f.event_id === a[1]));
+      return {};
+    }
+    if (sql.startsWith("DELETE FROM organization_members")) {
+      this.db.members = this.db.members.filter((m) => !(m.organization_id === a[0] && m.user_id === a[1]));
+      return {};
+    }
+    if (sql.startsWith("UPDATE events SET status = 'published'")) {
+      const ev = this.db.events.get(a[1] as string);
+      if (ev) { ev.status = "published"; ev.updated_at = a[0]; }
+      return {};
+    }
     throw new Error(`Fake: unhandled SQL: ${sql}`);
   }
 }
@@ -165,6 +233,9 @@ class FakeDB {
   tags: Row[] = [];
   eventTags: Row[] = [];
   faqs: Row[] = [];
+  coorgs: Row[] = [];
+  accounts: Row[] = [];
+  users = new Set<string>();
   audits: Row[] = [];
   prepare(sql: string) { return new FakeStatement(this, sql); }
   async batch(stmts: FakeStatement[]) { for (const s of stmts) await s.run(); return []; }
@@ -377,6 +448,8 @@ describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
     expect(eventHomeKeyboard(U, { published: true })!.flat().some((b) => b!.callbackData.startsWith("eu:"))).toBe(true);
     expect(eventHomeKeyboard(U, { published: true })!.flat().some((b) => b!.callbackData.startsWith("ep:"))).toBe(false);
     expect(eventHomeKeyboard(U, { cancelled: true })!.flat()).toHaveLength(1);
+    expect(eventHomeKeyboard(U, { isCreator: false })!.flat().map((b) => b!.callbackData).some((d) => d.startsWith("ecx:"))).toBe(false);
+    expect(eventHomeKeyboard(U)!.flat().map((b) => b!.callbackData).some((d) => d.startsWith("ecx:"))).toBe(true);
     allWithin64(eventHomeKeyboard(U)!);
   });
 
@@ -398,10 +471,12 @@ describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
 
   it("event editors are 2-per-row; filled shows own emoji, empty shows ❌", () => {
     const kb = eventHomeKeyboard(U, { filled: ["description", "startsAt"] })!;
-    // forms/orgs full width, then editor pairs, publish, cancel, back
-    expect(kb[2]!.length).toBe(2);
-    expect(kb[3]!.length).toBe(2);
+    // forms/orgs/faqs/coorgs full width, then editor pairs, publish, cancel, back
+    expect(kb[2]![0]!.callbackData).toBe(`efa:${U}`);
+    expect(kb[3]![0]!.callbackData).toBe(`eco:${U}`);
     expect(kb[4]!.length).toBe(2);
+    expect(kb[5]!.length).toBe(2);
+    expect(kb[6]!.length).toBe(2);
     const labels = kb.flat().map((b) => b!.label);
     expect(labels.some((l) => l.startsWith("📄 "))).toBe(true); // description filled
     expect(labels.some((l) => l.startsWith("❌ "))).toBe(true); // something empty
@@ -471,10 +546,112 @@ describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
     expect(parseCallback("efc")).toEqual({ kind: "eventFormCreate" });
     expect(parseCallback("ftg")).toEqual({ kind: "findTags" });
     expect(parseCallback(`erg:${U}`)).toEqual({ kind: "eventRegister", eventId: U });
+    expect(parseCallback(`efa:${U}`)).toEqual({ kind: "eventFaqs", eventId: U });
+    expect(parseCallback("efad")).toEqual({ kind: "eventFaqAdd" });
+    expect(parseCallback(`efx:${U}`)).toEqual({ kind: "eventFaqDelete", faqId: U });
+    expect(parseCallback(`eco:${U}`)).toEqual({ kind: "eventCoorgs", eventId: U });
+    expect(parseCallback("ecoa")).toEqual({ kind: "eventCoorgAdd" });
+    expect(parseCallback(`ecor:${U}`)).toEqual({ kind: "eventCoorgRemove", userId: U });
+    expect(parseCallback(`om:${U}`)).toEqual({ kind: "orgMembers", orgId: U });
+    expect(parseCallback("oma")).toEqual({ kind: "orgMemberAdd" });
+    expect(parseCallback(`omx:${U}`)).toEqual({ kind: "orgMemberRemove", userId: U });
+    expect(parseCallback("omra")).toEqual({ kind: "orgMemberRole", role: "admin" });
+    expect(parseCallback("omrr")).toEqual({ kind: "orgMemberRole", role: "representative" });
     // The old formats that produced "unknown command" for users:
     expect(parseCallback(`eot:new:${U}`).kind).toBe("unknown");
     expect(parseCallback(`eot:${U}:${U2}`).kind).toBe("unknown");
     expect(parseCallback(`oa:${U}:${U2}`).kind).toBe("unknown");
     expect(bytes(`eot:${U}:${U2}`)).toBeGreaterThan(64);
+  });
+});
+
+describe("Phase 3 gaps (§15 FAQs, §16.1 org members, §16.6 co-organizers)", () => {
+  it("pure rules: operator/manage gates + faq validation", () => {
+    expect(canOperateEvent("c", "c", false)).toBe(true);
+    expect(canOperateEvent("o", "c", true)).toBe(true);
+    expect(canOperateEvent("x", "c", false)).toBe(false);
+    expect(canManageCoOrganizers("c", "c")).toBe(true);
+    expect(canManageCoOrganizers("o", "c")).toBe(false);
+    expect(canManageOrgMembers("admin")).toBe(true);
+    expect(canManageOrgMembers("representative")).toBe(false);
+    expect(validateFaq("سوال؟", "پاسخ.")).toBeNull();
+    expect(validateFaq("", "پاسخ.")).not.toBeNull();
+    expect(validateFaq("سوال؟", "x".repeat(1001))).not.toBeNull();
+  });
+
+  it("co-organizers: creator manages roster, operator publishes, cancel stays creator-only", async () => {
+    const fake = db();
+    const fdb = fake as unknown as FakeDB;
+    const org = await createOrganization(fake, "بسیج");
+    await addOrganizationMember(fake, org.id, "rep-1", "admin");
+    const event = await createEvent(fake, "creator-1", input(org.id));
+    await decideAssociation(fake, event.id, org.id, "approved", "rep-1");
+
+    // Only the creator manages the roster; creator cannot be added to it.
+    await expect(addEventCoOrganizer(fake, event.id, "op-1", "stranger")).rejects.toThrow();
+    await expect(addEventCoOrganizer(fake, event.id, "creator-1", "creator-1")).rejects.toThrow();
+    await addEventCoOrganizer(fake, event.id, "op-1", "creator-1");
+    expect(await isEventCoOrganizer(fake, event.id, "op-1")).toBe(true);
+    await expect(removeEventCoOrganizer(fake, event.id, "op-1", "op-1")).rejects.toThrow();
+
+    // Co-organizer appears in "my events" as coorganizer; creator as creator.
+    expect((await listEventsForUser(fake, "op-1")).map((e) => e.operatorRole)).toEqual(["coorganizer"]);
+    expect((await listEventsForUser(fake, "creator-1")).map((e) => e.operatorRole)).toEqual(["creator"]);
+
+    // Operator may publish (§16.6) but NOT cancel (§8.4).
+    const published = await publishEvent(fake, event.id, "op-1");
+    expect(published.status).toBe("published");
+    await expect(cancelEvent(fake, event.id, "op-1")).rejects.toThrow();
+
+    // Creator removes the co-organizer; operator rights end.
+    await removeEventCoOrganizer(fake, event.id, "op-1", "creator-1");
+    expect(await isEventCoOrganizer(fake, event.id, "op-1")).toBe(false);
+    expect(fdb.coorgs).toHaveLength(0);
+  });
+
+  it("faqs: operators add/list/delete; strangers and bad text rejected; shown on event", async () => {
+    const fake = db();
+    const event = await createEvent(fake, "creator-1", input("", { organizationIds: [] }));
+    await expect(addEventFaq(fake, event.id, "stranger", "سوال؟", "پاسخ.")).rejects.toThrow();
+    await expect(addEventFaq(fake, event.id, "creator-1", "", "پاسخ.")).rejects.toThrow();
+    const faq = await addEventFaq(fake, event.id, "creator-1", "هزینه دارد؟", "خیر، رایگان است.");
+    await addEventCoOrganizer(fake, event.id, "op-1", "creator-1");
+    await addEventFaq(fake, event.id, "op-1", "کجا برگزار می‌شود؟", "دانشگاه خوارزمی.");
+    expect((await listEventFaqs(fake, event.id)).map((f) => f.question)).toEqual(["هزینه دارد؟", "کجا برگزار می‌شود؟"]);
+    expect((await getEventWithAssociations(fake, event.id))?.faqs).toHaveLength(2);
+    await deleteEventFaq(fake, event.id, faq.id, "op-1");
+    expect((await listEventFaqs(fake, event.id)).map((f) => f.question)).toEqual(["کجا برگزار می‌شود؟"]);
+  });
+
+  it("org members: admins appoint/remove; representatives cannot; last admin protected", async () => {
+    const fake = db();
+    const org = await createOrganization(fake, "انجمن اسلامی");
+    await addOrganizationMember(fake, org.id, "admin-1", "admin");
+    await addOrganizationMember(fake, org.id, "rep-1", "representative");
+
+    await expect(addOrganizationMemberByActor(fake, org.id, "x", "representative", "rep-1")).rejects.toThrow();
+    await addOrganizationMemberByActor(fake, org.id, "rep-2", "representative", "admin-1");
+    expect((await listOrganizationMembers(fake, org.id)).map((m) => m.userId)).toContain("rep-2");
+
+    await expect(removeOrganizationMember(fake, org.id, "rep-2", "rep-1")).rejects.toThrow();
+    // Sole admin cannot be removed (§16.1: platform owner rescues).
+    await expect(removeOrganizationMember(fake, org.id, "admin-1", "admin-1")).rejects.toThrow();
+    await addOrganizationMemberByActor(fake, org.id, "admin-2", "admin", "admin-1");
+    await removeOrganizationMember(fake, org.id, "rep-2", "admin-1");
+    expect((await listOrganizationMembers(fake, org.id)).map((m) => m.userId)).not.toContain("rep-2");
+  });
+
+  it("findUserByIdentifier resolves numeric uid, @username, and UUID", async () => {
+    const fake = db();
+    const fdb = fake as unknown as FakeDB;
+    fdb.users.add("user-1");
+    fdb.accounts.push({ user_id: "user-1", platform: "telegram", platform_user_id: "5187438119", username: "Sadraid" });
+    expect(await findUserByIdentifier(fake, "5187438119")).toBe("user-1");
+    expect(await findUserByIdentifier(fake, "@sadraid")).toBe("user-1");
+    expect(await findUserByIdentifier(fake, "user-1")).toBeNull(); // not a UUID, uid, or username
+    const uuid = "123e4567-e89b-12d3-a456-426614174000";
+    fdb.users.add(uuid);
+    expect(await findUserByIdentifier(fake, uuid)).toBe(uuid);
+    expect(await findUserByIdentifier(fake, "  ")).toBeNull();
   });
 });

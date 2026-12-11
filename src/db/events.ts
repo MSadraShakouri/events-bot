@@ -7,6 +7,10 @@ import { newId } from "./users";
 import {
   canCancelEvent,
   canDecidePublication,
+  canManageCoOrganizers,
+  canManageOrgMembers,
+  canOperateEvent,
+  validateFaq,
   normalizeSupportContact,
   normalizeTagSlug,
   searchAndRank,
@@ -17,6 +21,7 @@ import {
   type DurationConfig,
   type DurationPattern,
   type EventAssociation,
+  type EventFaq,
   type EventInput,
   type EventStatus,
   type OrgRole,
@@ -61,6 +66,26 @@ export interface StoredEvent {
 export interface StoredEventWithAssociations extends StoredEvent {
   associations: EventAssociation[];
   tags: string[];
+  faqs: EventFaq[];
+}
+
+export interface StoredFaq {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+/** Display label for a person in rosters: profile name, else @username, else short id. */
+export interface PersonLabel {
+  userId: string;
+  label: string;
+}
+
+function personLabel(userId: string, firstName?: string | null, lastName?: string | null, username?: string | null): string {
+  const name = `${firstName ?? ""} ${lastName ?? ""}`.trim();
+  if (name) return name;
+  if (username) return `@${username}`;
+  return userId.slice(0, 8);
 }
 
 interface OrgRow { id: string; name: string; description: string | null; created_at: string; updated_at: string; }
@@ -176,16 +201,134 @@ export async function getEventWithAssociations(db: D1Database, eventId: string):
   if (!row) return null;
   const assocs = await db.prepare(`SELECT * FROM event_organizations WHERE event_id = ?`).bind(eventId).all<AssocRow>();
   const tags = await db.prepare(`SELECT tags.slug FROM tags JOIN event_tags ON event_tags.tag_id = tags.id WHERE event_tags.event_id = ?`).bind(eventId).all<{ slug: string }>();
+  const faqs = await listEventFaqs(db, eventId);
   return {
     ...toStoredEvent(row),
     associations: assocs.results.map((a) => ({ organizationId: a.organization_id, approvalStatus: a.approval_status })),
     tags: tags.results.map((t) => t.slug),
+    faqs: faqs.map((f) => ({ question: f.question, answer: f.answer })),
   };
 }
 
 export async function listEventsByCreator(db: D1Database, creatorUserId: string): Promise<StoredEvent[]> {
   const rows = await db.prepare(`SELECT * FROM events WHERE creator_user_id = ? ORDER BY created_at DESC`).bind(creatorUserId).all<EventRow>();
   return rows.results.map(toStoredEvent);
+}
+
+/**
+ * Every event this person operates (§16.6): own events plus ones where they
+ * are a co-organizer, each tagged with the capacity they act in.
+ */
+export async function listEventsForUser(db: D1Database, userId: string): Promise<(StoredEvent & { operatorRole: "creator" | "coorganizer" })[]> {
+  const rows = await db.prepare(
+    `SELECT e.*, CASE WHEN e.creator_user_id = ? THEN 'creator' ELSE 'coorganizer' END AS operator_role FROM events e WHERE e.creator_user_id = ? OR e.id IN (SELECT event_id FROM event_co_organizers WHERE user_id = ?) ORDER BY e.created_at DESC`,
+  ).bind(userId, userId, userId).all<EventRow & { operator_role: "creator" | "coorganizer" }>();
+  return rows.results.map((r) => ({ ...toStoredEvent(r), operatorRole: r.operator_role }));
+}
+
+// --- Co-organizers (§16.6) -------------------------------------------------
+
+export async function isEventCoOrganizer(db: D1Database, eventId: string, userId: string): Promise<boolean> {
+  const row = await db.prepare(`SELECT user_id FROM event_co_organizers WHERE event_id = ? AND user_id = ?`).bind(eventId, userId).first<{ user_id: string }>();
+  return !!row;
+}
+
+/** Creator or co-organizer (§16.6) — full operational access except cancel (§8.4). */
+export async function isEventOperator(db: D1Database, event: StoredEvent, userId: string): Promise<boolean> {
+  if (event.creatorUserId === userId) return true;
+  return isEventCoOrganizer(db, event.id, userId);
+}
+
+export async function listEventCoOrganizers(db: D1Database, eventId: string): Promise<PersonLabel[]> {
+  const rows = await db.prepare(
+    `SELECT eco.user_id AS user_id, p.first_name AS first_name, p.last_name AS last_name, (SELECT pa.username FROM platform_accounts pa WHERE pa.user_id = eco.user_id ORDER BY pa.platform LIMIT 1) AS username FROM event_co_organizers eco LEFT JOIN profiles p ON p.user_id = eco.user_id WHERE eco.event_id = ? ORDER BY eco.created_at ASC`,
+  ).bind(eventId).all<{ user_id: string; first_name: string | null; last_name: string | null; username: string | null }>();
+  return rows.results.map((r) => ({ userId: r.user_id, label: personLabel(r.user_id, r.first_name, r.last_name, r.username) }));
+}
+
+/** Creator-only roster management (§16.6). The creator can never be a co-organizer row. */
+export async function addEventCoOrganizer(db: D1Database, eventId: string, targetUserId: string, actorUserId: string): Promise<void> {
+  const event = await getEventWithAssociations(db, eventId);
+  if (!event) throw new Error("event not found");
+  if (!canManageCoOrganizers(actorUserId, event.creatorUserId)) throw new Error("فقط سازنده فعالیت می‌تواند هم‌سازمان‌دهنده اضافه کند.");
+  if (targetUserId === event.creatorUserId) throw new Error("سازنده فعالیت خودش هم‌سازمان‌دهنده نمی‌شود.");
+  await db.prepare(`INSERT OR IGNORE INTO event_co_organizers (event_id, user_id, added_by_user_id, created_at) VALUES (?, ?, ?, ?)`)
+    .bind(eventId, targetUserId, actorUserId, now()).run();
+  await audit(db, actorUserId, "event.coorganizer_add", "event", eventId, { targetUserId });
+}
+
+export async function removeEventCoOrganizer(db: D1Database, eventId: string, targetUserId: string, actorUserId: string): Promise<void> {
+  const event = await getEventWithAssociations(db, eventId);
+  if (!event) throw new Error("event not found");
+  if (!canManageCoOrganizers(actorUserId, event.creatorUserId)) throw new Error("فقط سازنده فعالیت می‌تواند هم‌سازمان‌دهنده حذف کند.");
+  if (targetUserId === event.creatorUserId) throw new Error("سازنده فعالیت حذف‌شدنی نیست.");
+  await db.prepare(`DELETE FROM event_co_organizers WHERE event_id = ? AND user_id = ?`).bind(eventId, targetUserId).run();
+  await audit(db, actorUserId, "event.coorganizer_remove", "event", eventId, { targetUserId });
+}
+
+// --- FAQs (§15) ------------------------------------------------------------
+
+export async function listEventFaqs(db: D1Database, eventId: string): Promise<StoredFaq[]> {
+  const rows = await db.prepare(`SELECT id, question, answer FROM event_faqs WHERE event_id = ? ORDER BY sort_order ASC, id ASC`).bind(eventId).all<StoredFaq & { event_id?: string }>();
+  return rows.results.map((r) => ({ id: r.id, question: r.question, answer: r.answer }));
+}
+
+/** Operators (creator/co-organizer) manage FAQs; participants only read them. */
+export async function addEventFaq(db: D1Database, eventId: string, actorUserId: string, question: string, answer: string): Promise<StoredFaq> {
+  const err = validateFaq(question, answer);
+  if (err) throw new Error(err);
+  const event = await getEventWithAssociations(db, eventId);
+  if (!event) throw new Error("event not found");
+  if (!(await isEventOperator(db, event, actorUserId))) throw new Error("فقط سازنده یا هم‌سازمان‌دهنده فعالیت می‌تواند پرسش اضافه کند.");
+  const existing = await listEventFaqs(db, eventId);
+  const faq: StoredFaq = { id: newId(), question: question.trim(), answer: answer.trim() };
+  await db.prepare(`INSERT INTO event_faqs (id, event_id, question, answer, sort_order) VALUES (?, ?, ?, ?, ?)`)
+    .bind(faq.id, eventId, faq.question, faq.answer, existing.length).run();
+  await audit(db, actorUserId, "event.faq_add", "event", eventId, { faqId: faq.id });
+  return faq;
+}
+
+export async function deleteEventFaq(db: D1Database, eventId: string, faqId: string, actorUserId: string): Promise<void> {
+  const event = await getEventWithAssociations(db, eventId);
+  if (!event) throw new Error("event not found");
+  if (!(await isEventOperator(db, event, actorUserId))) throw new Error("فقط سازنده یا هم‌سازمان‌دهنده فعالیت می‌تواند پرسش حذف کند.");
+  await db.prepare(`DELETE FROM event_faqs WHERE id = ? AND event_id = ?`).bind(faqId, eventId).run();
+  await audit(db, actorUserId, "event.faq_delete", "event", eventId, { faqId });
+}
+
+// --- Organization members (§16.1) -------------------------------------------
+
+export async function listOrganizationMembers(db: D1Database, organizationId: string): Promise<(PersonLabel & { role: OrgRole })[]> {
+  const rows = await db.prepare(
+    `SELECT m.user_id AS user_id, m.role AS role, p.first_name AS first_name, p.last_name AS last_name, (SELECT pa.username FROM platform_accounts pa WHERE pa.user_id = m.user_id ORDER BY pa.platform LIMIT 1) AS username FROM organization_members m LEFT JOIN profiles p ON p.user_id = m.user_id WHERE m.organization_id = ? ORDER BY m.created_at ASC`,
+  ).bind(organizationId).all<{ user_id: string; role: OrgRole; first_name: string | null; last_name: string | null; username: string | null }>();
+  return rows.results.map((r) => ({ userId: r.user_id, label: personLabel(r.user_id, r.first_name, r.last_name, r.username), role: r.role }));
+}
+
+/** Admin-only invite/appoint (§16.1, §16.2); recorded in audit history. */
+export async function addOrganizationMemberByActor(db: D1Database, organizationId: string, targetUserId: string, role: OrgRole, actorUserId: string): Promise<void> {
+  if (!canManageOrgMembers(await getOrganizationRole(db, organizationId, actorUserId))) {
+    throw new Error("فقط ادمین سازمان می‌تواند عضو اضافه کند.");
+  }
+  await addOrganizationMember(db, organizationId, targetUserId, role);
+  await audit(db, actorUserId, "organization.member_add", "organization", organizationId, { targetUserId, role });
+}
+
+/**
+ * Admin-only removal (§16.1). The last admin can never be removed here —
+ * §16.1 leaves that rescue to the platform owner.
+ */
+export async function removeOrganizationMember(db: D1Database, organizationId: string, targetUserId: string, actorUserId: string): Promise<void> {
+  if (!canManageOrgMembers(await getOrganizationRole(db, organizationId, actorUserId))) {
+    throw new Error("فقط ادمین سازمان می‌تواند عضو حذف کند.");
+  }
+  const members = await listOrganizationMembers(db, organizationId);
+  const target = members.find((m) => m.userId === targetUserId);
+  if (target?.role === "admin" && members.filter((m) => m.role === "admin").length <= 1) {
+    throw new Error("آخرین ادمین سازمان حذف نمی‌شود؛ مالک بات ادمین جدید تعیین می‌کند.");
+  }
+  await db.prepare(`DELETE FROM organization_members WHERE organization_id = ? AND user_id = ?`).bind(organizationId, targetUserId).run();
+  await audit(db, actorUserId, "organization.member_remove", "organization", organizationId, { targetUserId });
 }
 
 /**
@@ -308,11 +451,11 @@ export async function updateEvent(db: D1Database, eventId: string, patch: Partia
   return updated;
 }
 
-/** Publish only when fully approved; otherwise the blockers are returned. */
+/** Publish only when fully approved; otherwise the blockers are returned. Operators (creator/co-organizer, §16.6) may publish. */
 export async function publishEvent(db: D1Database, eventId: string, actorUserId: string): Promise<StoredEventWithAssociations> {
   const event = await getEventWithAssociations(db, eventId);
   if (!event) throw new Error("event not found");
-  if (event.creatorUserId !== actorUserId) throw new Error("فقط سازنده فعالیت می‌تواند آن را منتشر کند.");
+  if (!(await isEventOperator(db, event, actorUserId))) throw new Error("فقط سازنده یا هم‌سازمان‌دهنده فعالیت می‌تواند آن را منتشر کند.");
   if (event.associations.length === 0) throw new Error("فعالیت باید دست‌کم به یک سازمان وابسته باشد.");
   if (!event.associations.every((a) => a.approvalStatus === "approved")) throw new Error("انتشار نیازمند تأیید همه سازمان‌های وابسته است.");
   await db.prepare(`UPDATE events SET status = 'published', updated_at = ? WHERE id = ?`).bind(now(), eventId).run();
@@ -320,11 +463,11 @@ export async function publishEvent(db: D1Database, eventId: string, actorUserId:
   return (await getEventWithAssociations(db, eventId))!;
 }
 
-/** Return a published event to draft (creator only). */
+/** Return a published event to draft (operators, §16.6; cancel stays creator-only). */
 export async function unpublishEvent(db: D1Database, eventId: string, actorUserId: string): Promise<StoredEventWithAssociations> {
   const event = await getEventWithAssociations(db, eventId);
   if (!event) throw new Error("event not found");
-  if (event.creatorUserId !== actorUserId) throw new Error("فقط سازنده فعالیت می‌تواند آن را به پیش‌نویس برگرداند.");
+  if (!(await isEventOperator(db, event, actorUserId))) throw new Error("فقط سازنده یا هم‌سازمان‌دهنده فعالیت می‌تواند آن را به پیش‌نویس برگرداند.");
   await db.prepare(`UPDATE events SET status = 'draft', updated_at = ? WHERE id = ?`).bind(now(), eventId).run();
   await audit(db, actorUserId, "event.unpublish", "event", eventId);
   return (await getEventWithAssociations(db, eventId))!;
