@@ -289,10 +289,18 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
   if (cq?.message?.chat?.id !== undefined && cq.from) {
     // Button tap → EDIT the tapped message in place (the rule). No new
     // messages from this path except edit-failure fallbacks.
-    // Answer ONCE here with no text; the toast is deferred so a failed
-    // toast answer can never block the edit that follows (Bale-safe).
-    await client.answerCallbackQuery(cq.id);
+    // A callback query can only be ANSWERED ONCE (Telegram/Bale same rule):
+    // answering silently first dismisses the toast chance. So we keep a
+    // single deferred answer — silent by default, saved-toast when a save
+    // happens — fired AFTER the edit, so the toast is never lost.
     let toast = false; // set when a save needs the ✅ toast
+    const answer = async () => {
+      try {
+        await client.answerCallbackQuery(cq.id, toast ? fa.toastSaved : undefined);
+      } catch (err) {
+        console.warn("answerCallbackQuery failed", err);
+      }
+    };
     const chatId = String(cq.message.chat.id);
     const messageId = cq.message.message_id !== undefined ? String(cq.message.message_id) : undefined;
     const incoming: IncomingCallback = {
@@ -318,6 +326,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         html: fa.crumbLineHtml(fa.crumbEdit, fa.chooseFieldHtml),
         keyboard: fieldGridKeyboard(profile),
       });
+      await answer();
       return;
     }
 
@@ -333,6 +342,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
             html: fa.entryYearPromptHtml,
             keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]],
           });
+          await answer();
           return;
         }
         if (field.key === "date_of_birth") {
@@ -341,12 +351,14 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
             html: fa.dobPromptHtml,
             keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]],
           });
+          await answer();
           return;
         }
         await editOrSend(client, chatId, messageId, {
           text: `${field.labelFa} را وارد کنید:`,
           keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]],
         });
+        await answer();
         return;
       }
     }
@@ -359,7 +371,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
           await clearFlow(env.DB, userId, platform);
           toast = true;
           await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId));
-          await fireToast(client, cq.id, toast);
+          await answer();
           return;
         }
       }
@@ -370,6 +382,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         text: fa.recoverAskOld,
         keyboard: [[{ label: fa.back, callbackData: cb.advanced }]],
       });
+      await answer();
       return;
     }
     if (parsed.kind === "profileChoice") {
@@ -378,12 +391,13 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         await updateProfileField(env.DB, userId, parsed.key, parsed.value);
         toast = true;
         await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId));
-        await fireToast(client, cq.id, toast);
+        await answer();
         return;
       }
     }
     if (parsed.kind === "linkAccount") {
       await editOrSend(client, chatId, messageId, await startLink(env, chatId, userId, platform));
+      await answer();
       return;
     }
     if (parsed.kind === "recover") {
@@ -392,17 +406,20 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         text: fa.recoverAskOld,
         keyboard: [[{ label: fa.back, callbackData: cb.advanced }]],
       });
+      await answer();
       return;
     }
     if (parsed.kind === "ticketResolve") {
       const ownerUserId = env.OWNER_TELEGRAM_ID ? await findUserId(env.DB, "telegram", env.OWNER_TELEGRAM_ID) : null;
       if (!ownerUserId || userId !== ownerUserId) {
         await editOrSend(client, chatId, messageId, { text: fa.onlyOwner, keyboard: advancedKeyboard() });
+        await answer();
         return;
       }
       const ticket = await getTicket(env.DB, parsed.ticketId);
       if (!ticket) {
         await editOrSend(client, chatId, messageId, { text: fa.ticketFail("درخواست یافت نشد."), keyboard: advancedKeyboard() });
+        await answer();
         return;
       }
       const result = parsed.decision === "approve"
@@ -422,42 +439,36 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       if (requesterClient) {
         await requesterClient.sendMessage({ chatId: ticket.chatId, text: fa.ticketResolvedUser(result.ok && parsed.decision === "approve"), keyboard: mainMenuKeyboard() });
       }
+      await answer();
       return;
     }
     if (parsed.kind === "advanced") {
       await editOrSend(client, chatId, messageId, await advancedPanel(env, chatId, userId));
+      await answer();
       return;
     }
     if (parsed.kind === "confirmUnlink") {
       await unlinkAccount(env.DB, userId, platform);
       await editOrSend(client, chatId, messageId, await advancedPanel(env, chatId, userId));
+      await answer();
       return;
     }
     if (parsed.kind === "confirmDelete") {
       await deleteUserData(env.DB, userId);
       await editOrSend(client, chatId, messageId, { text: fa.deleted, html: fa.deleted, keyboard: mainMenuKeyboard() });
+      await answer();
       return;
     }
     if (parsed.kind === "info") {
       await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId));
+      await answer();
       return;
     }
 
     for (const out of handleCallback(incoming)) {
       await editOrSend(client, chatId, messageId, { text: out.text, keyboard: out.keyboard, html: out.html });
     }
-    await fireToast(client, cq.id, toast);
-  }
-}
-
-/** Fire the deferred save toast after the edit — never blocks the edit. */
-async function fireToast(client: BotClient, cqId: string, toast: boolean): Promise<void> {
-  if (!toast) return;
-  try {
-    await client.answerCallbackQuery(cqId, fa.toastSaved);
-  } catch {
-    // Already answered above or client doesn't support toast text — the
-    // edit already happened, so this is best-effort only.
+    await answer();
   }
 }
 

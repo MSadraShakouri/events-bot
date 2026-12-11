@@ -586,13 +586,14 @@ describe("regression: field grid duplicates (2026-12-10)", () => {
     expect(kb.at(-1)).toHaveLength(1); // back row full width
   });
 
-  it("edit buttons: exactly one emoji (status only), ❌ for empty, fundamental first", () => {
+  it("edit buttons: own emoji when filled, ❌ when empty — same as info panel", () => {
     const emptyKb = fieldGridKeyboard(Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, null])) )!;
     const fields = emptyKb.flat().filter((b) => b.callbackData.startsWith("pf:"));
     for (const b of fields) {
       expect(b.label.startsWith("❌ ")).toBe(true);
       expect(b.label).not.toContain("⬜");
-      // No per-field emoji — the field's own emoji must not appear
+      expect(b.label).not.toContain("✅");
+      // Empty buttons must NOT show the field's own emoji (❌ instead)
       const f = PROFILE_FIELDS.find((x) => b.callbackData === `pf:${x.key}`)!;
       expect(b.label).not.toContain(f.emoji);
     }
@@ -603,7 +604,10 @@ describe("regression: field grid duplicates (2026-12-10)", () => {
 
     const filledKb = fieldGridKeyboard(Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, "x"])))!;
     for (const b of filledKb.flat().filter((b) => b.callbackData.startsWith("pf:"))) {
-      expect(b.label.startsWith("✅ ")).toBe(true);
+      // Filled = the field's OWN emoji (like the info panel), no ✅
+      const f = PROFILE_FIELDS.find((x) => b.callbackData === `pf:${x.key}`)!;
+      expect(b.label.startsWith(`${f.emoji} `)).toBe(true);
+      expect(b.label).not.toContain("✅");
     }
   });
 });

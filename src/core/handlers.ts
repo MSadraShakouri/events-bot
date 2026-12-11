@@ -41,13 +41,13 @@ export function advancedKeyboard(): OutgoingMessage["keyboard"] {
 /**
  * Edit grid: TWO buttons per row (side by side, compact — 14 fields fit
  * in 7 rows instead of 14 tall rows), fundamental fields first
- * (ORDERED_FIELDS). Exactly ONE emoji per button — the status only:
- * ✅ = has a value, ❌ = empty. No per-field emoji here (that was clutter).
- * Pass the profile so statuses are real.
+ * (ORDERED_FIELDS). Same icon language as the info panel: filled =
+ * the field's own emoji; empty = ❌. Exactly one leading icon, no
+ * status checkmarks. Pass the profile so statuses are real.
  */
 export function fieldGridKeyboard(profile?: Record<string, string | null>): OutgoingMessage["keyboard"] {
   const buttons = ORDERED_FIELDS.map((f) => ({
-    label: `${profile?.[f.key] ? "✅" : "❌"} ${f.labelFa}`,
+    label: `${profile?.[f.key] ? f.emoji : "❌"} ${f.labelFa}`,
     callbackData: `pf:${f.key}`,
   }));
   const rows: OutgoingMessage["keyboard"] = [];
