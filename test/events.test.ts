@@ -5,13 +5,15 @@ import {
   isDiscoverable,
   isPublishable,
   isoToJalali,
+  jalaliPartsNeedConfirmation,
   jalaliToIso,
+  parseJalaliDateTime,
   normalizeTagSlug,
   searchAndRank,
   validateEventInput,
   type EventInput,
 } from "../src/core/events";
-import { createHubKeyboard, eventDatesKeyboard, eventFormsKeyboard, eventHomeKeyboard, eventOrgsKeyboard, profileMenuKeyboard, tagFilterKeyboard } from "../src/core/handlers";
+import { createHubKeyboard, durationCoversKeyboard, eventDatesKeyboard, eventDurationKeyboard, eventFormsKeyboard, eventHomeKeyboard, eventOrgsKeyboard, profileMenuKeyboard, tagFilterKeyboard } from "../src/core/handlers";
 import { parseCallback } from "../src/platforms/telegram/texts";
 import {
   addOrganizationMember,
@@ -198,6 +200,11 @@ describe("event validation (PLAN §6)", () => {
   it("jalaliToIso accepts forgiving input: short year, spaces, single digits", () => {
     // The exact user-reported case: ۴۰۵ ۹ ۲۶ ۷:۴۵
     expect(jalaliToIso("۴۰۵ ۹ ۲۶ ۷:۴۵")).toBe("2026-12-16T07:45:00.000Z");
+    // Hour-only (the reported case): minute inferred -> needs confirmation
+    expect(jalaliToIso("۴۰۵ ۹ ۲۶ ۱۴")).toBe("2026-12-16T14:00:00.000Z");
+    expect(jalaliPartsNeedConfirmation(parseJalaliDateTime("۴۰۵ ۹ ۲۶ ۱۴")!)).toBe(true);
+    expect(jalaliPartsNeedConfirmation(parseJalaliDateTime("1405/09/26 14:30")!)).toBe(false);
+    expect(jalaliPartsNeedConfirmation(parseJalaliDateTime("1405/09/26")!)).toBe(true); // defaulted time
     expect(jalaliToIso("1405-9-26 7:5")).toBe("2026-12-16T07:05:00.000Z");
     expect(jalaliToIso("05/9/26")).toBe("2026-12-16T10:00:00.000Z"); // 2-digit year -> 1405, default 10:00
     expect(jalaliToIso("405.9.26 19:05")).toBe("2026-12-16T19:05:00.000Z");
@@ -383,9 +390,11 @@ describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
     expect(datesLabel.startsWith("🗓️")).toBe(true); // startsAt filled
     const emptyKb = eventHomeKeyboard(U)!;
     expect(emptyKb.flat().map((b) => b!.label).find((l) => l.includes("تاریخ‌ها"))!.startsWith("❌")).toBe(true);
-    const datesKb = eventDatesKeyboard(U, true, false)!;
-    expect(datesKb[0]![0]!.label.startsWith("🗓️")).toBe(true);
-    expect(datesKb[1]![0]!.label.startsWith("❌")).toBe(true);
+    const datesKb = eventDatesKeyboard(U, { hasStart: true, hasEnd: false, hasRegStart: false, hasRegEnd: true })!;
+    expect(datesKb[0]![0]!.label.startsWith("🗓️")).toBe(true); // start filled
+    expect(datesKb[0]![1]!.label.startsWith("❌")).toBe(true); // end empty
+    expect(datesKb[1]![1]!.label.startsWith("🗓️")).toBe(true); // reg-end filled
+    expect(datesKb.flat().some((b) => b!.callbackData === `ee:duration:${U}`)).toBe(true);
     allWithin64(kb);
     allWithin64(datesKb);
   });
@@ -397,6 +406,20 @@ describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
     expect(data).toContain("oc");
     expect(data[data.length - 1]!).toBe(`eh:${U}`);
     allWithin64(kb);
+  });
+
+  it("duration keyboards: pattern + coverage choices, short callbacks", () => {
+    const dk = eventDurationKeyboard(U)!;
+    expect(dk.flat().map((b) => b!.callbackData)).toContain("don");
+    expect(dk.flat().map((b) => b!.callbackData)).toContain("dmu");
+    expect(dk.flat().map((b) => b!.callbackData)).toContain("drc");
+    allWithin64(dk);
+    const ck = durationCoversKeyboard(U)!;
+    expect(ck.flat().map((b) => b!.callbackData)).toContain("dwh");
+    expect(ck.flat().map((b) => b!.callbackData)).toContain("dpe");
+    allWithin64(ck);
+    expect(parseCallback("don")).toEqual({ kind: "durationOne" });
+    expect(parseCallback("dwh")).toEqual({ kind: "durationWhole" });
   });
 
   it("tag filter uses index callbacks", () => {

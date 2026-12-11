@@ -119,6 +119,23 @@ export const fa = {
   eventEditStart: "تاریخ شروع",
   eventEditEnd: "تاریخ پایان",
   eventEditDates: "تاریخ‌ها",
+  eventEditRegStart: "ثبت‌نام از",
+  eventEditRegEnd: "ثبت‌نام تا",
+  eventEditDuration: "الگوی مدت",
+  eventAskRegStart: "تاریخ شروع ثبت‌نام را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰ یا ۴۰۵ ۹ ۲۶ ۷:۴۵):",
+  eventAskRegEnd: "تاریخ پایان ثبت‌نام را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۴:۰۰ یا ۴۰۵ ۹ ۲۶ ۷:۴۵):",
+  eventAskDurationSessions: "تعداد جلسات را بنویسید (۲ تا ۵۲):",
+  eventDateConfirm: (label: string, display: string) => `${label}: ${display}\n\nدرست است؟`,
+  eventDateOrderInvalid: "تاریخ پایان باید بعد از تاریخ شروع باشد.",
+  regWindowInvalid: "بازه ثبت‌نام معتبر نیست: پایان ثبت‌نام باید بعد از شروع آن باشد.",
+  durationOneDay: "یک‌روزه",
+  durationMultiDay: "چندروزه",
+  durationRecurring: "دوره‌ای",
+  durationWholeSeries: "ثبت‌نام کل دوره",
+  durationPerSession: "ثبت‌نام هر جلسه",
+  durationCoversTitle: "ثبت‌نام برای کل دوره است یا هر جلسه جدا؟",
+  durationPatternOneDay: "یک‌روزه",
+  durationPatternMultiDay: "چندروزه",
   eventEditCapacity: "ظرفیت",
   eventEditTags: "برچسب‌ها",
   eventEditSupport: "تماس پشتیبانی",
@@ -270,6 +287,11 @@ export const cb = {
   eventClear1: "ecl1",
   eventClear2: "ecl2",
   eventClearExec: "ecl3",
+  durationOne: "don",
+  durationMulti: "dmu",
+  durationRecurring: "drc",
+  durationWhole: "dwh",
+  durationPerSession: "dpe",
   formMetaClear1: "fmc1",
   formMetaClear2: "fmc2",
   formMetaClearExec: "fmc3",
@@ -330,6 +352,11 @@ export type ParsedCallback =
   | { kind: "eventClear1" }
   | { kind: "eventClear2" }
   | { kind: "eventClearExec" }
+  | { kind: "durationOne" }
+  | { kind: "durationMulti" }
+  | { kind: "durationRecurring" }
+  | { kind: "durationWhole" }
+  | { kind: "durationPerSession" }
   | { kind: "formMetaClear1" }
   | { kind: "formMetaClear2" }
   | { kind: "formMetaClearExec" }
@@ -428,6 +455,11 @@ export function parseCallback(data: string): ParsedCallback {
   if (data === cb.formMetaClear1) return { kind: "formMetaClear1" };
   if (data === cb.formMetaClear2) return { kind: "formMetaClear2" };
   if (data === cb.eventClearExec) return { kind: "eventClearExec" };
+  if (data === cb.durationOne) return { kind: "durationOne" };
+  if (data === cb.durationMulti) return { kind: "durationMulti" };
+  if (data === cb.durationRecurring) return { kind: "durationRecurring" };
+  if (data === cb.durationWhole) return { kind: "durationWhole" };
+  if (data === cb.durationPerSession) return { kind: "durationPerSession" };
   if (data === cb.formMetaClearExec) return { kind: "formMetaClearExec" };
   const eventRegister = data.match(new RegExp(`^${cb.eventRegister}:(${UUID_RE})$`));
   if (eventRegister) return { kind: "eventRegister", eventId: eventRegister[1]! };

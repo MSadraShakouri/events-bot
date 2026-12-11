@@ -52,6 +52,17 @@ export interface JalaliDateTimeParts {
   day: number;
   hour?: number;
   minute?: number;
+  /** Year was typed short (2–3 digits) and expanded — caller should confirm. */
+  expandedYear: boolean;
+  /** Only an hour was typed («… ۲۶ ۱۴») — the minute was inferred. */
+  hourOnly: boolean;
+  /** No time was typed at all — the default time was inferred. */
+  hasTime: boolean;
+}
+
+/** Inferred parts (like the birthday picker's expanded year) need a confirmation tap. */
+export function jalaliPartsNeedConfirmation(p: JalaliDateTimeParts): boolean {
+  return p.expandedYear || p.hourOnly || !p.hasTime;
 }
 
 /**
@@ -62,7 +73,7 @@ export interface JalaliDateTimeParts {
  */
 export function parseJalaliDateTime(raw: string): JalaliDateTimeParts | null {
   const s = toLatinDigits(raw).trim().replace(/\s+/g, " ");
-  const m = s.match(/^(\d{2,4})(?:[/.\- ]+)(\d{1,2})(?:[/.\- ]+)(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2}))?$/);
+  const m = s.match(/^(\d{2,4})(?:[/.\- ]+)(\d{1,2})(?:[/.\- ]+)(\d{1,2})(?:[ T](\d{1,2})(?::(\d{1,2}))?)?$/);
   if (!m) return null;
   const [, yRaw, moRaw, dRaw, hRaw, miRaw] = m;
   const year = Number(expandYear(yRaw!));
@@ -77,8 +88,10 @@ export function parseJalaliDateTime(raw: string): JalaliDateTimeParts | null {
     year,
     month,
     day,
-    ...(hour !== undefined ? { hour } : {}),
-    ...(minute !== undefined ? { minute } : {}),
+    ...(hour !== undefined ? { hour, minute: minute ?? 0 } : {}),
+    expandedYear: yRaw!.length < 4,
+    hourOnly: hour !== undefined && minute === undefined,
+    hasTime: hour !== undefined,
   };
 }
 

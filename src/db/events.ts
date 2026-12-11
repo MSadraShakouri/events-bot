@@ -13,6 +13,7 @@ import {
   type ApprovalStatus,
   type CapacityMode,
   type DiscoveredEvent,
+  type DurationConfig,
   type DurationPattern,
   type EventAssociation,
   type EventInput,
@@ -48,6 +49,7 @@ export interface StoredEvent {
   registrationOpensAt: string | null;
   registrationClosesAt: string | null;
   durationPattern: DurationPattern;
+  durationConfig: DurationConfig | null;
   capacityMode: CapacityMode;
   capacity: number | null;
   paymentPlacement: PaymentPlacement;
@@ -66,7 +68,7 @@ interface EventRow {
   support_contact: string | null; form_id: string | null; status: EventStatus; is_hidden: number;
   hidden_reason: string | null; starts_at: string | null; ends_at: string | null;
   registration_opens_at: string | null; registration_closes_at: string | null;
-  duration_pattern: DurationPattern; capacity_mode: CapacityMode; capacity: number | null;
+  duration_pattern: DurationPattern; duration_config_json?: string | null; capacity_mode: CapacityMode; capacity: number | null;
   payment_placement: PaymentPlacement; created_at: string; updated_at: string;
 }
 interface AssocRow { event_id: string; organization_id: string; approval_status: ApprovalStatus; decided_by_user_id: string | null; decided_at: string | null; created_at: string; }
@@ -89,6 +91,7 @@ function toStoredEvent(row: EventRow): StoredEvent {
     registrationOpensAt: row.registration_opens_at,
     registrationClosesAt: row.registration_closes_at,
     durationPattern: row.duration_pattern,
+    durationConfig: row.duration_config_json ? (JSON.parse(row.duration_config_json) as DurationConfig) : null,
     capacityMode: row.capacity_mode,
     capacity: row.capacity,
     paymentPlacement: row.payment_placement,
@@ -266,6 +269,8 @@ export async function setEventOrganization(db: D1Database, eventId: string, orga
 export async function updateEvent(db: D1Database, eventId: string, patch: Partial<{
   title: string; description: string | null; location: string | null; supportContact: string | null;
   formId: string | null; startsAt: string | null; endsAt: string | null;
+  registrationOpensAt: string | null; registrationClosesAt: string | null;
+  durationPattern: DurationPattern; durationConfig: DurationConfig | null;
   capacityMode: CapacityMode; capacity: number | null; tags: string[];
 }>, actorUserId?: string): Promise<StoredEventWithAssociations> {
   const sets: Array<[string, unknown]> = [];
@@ -278,6 +283,10 @@ export async function updateEvent(db: D1Database, eventId: string, patch: Partia
   if (patch.endsAt !== undefined) sets.push(["ends_at = ?", patch.endsAt ?? ""]);
   if (patch.capacityMode !== undefined) sets.push(["capacity_mode = ?", patch.capacityMode]);
   if (patch.capacity !== undefined) sets.push(["capacity = ?", patch.capacity]);
+  if (patch.registrationOpensAt !== undefined) sets.push(["registration_opens_at = ?", patch.registrationOpensAt]);
+  if (patch.registrationClosesAt !== undefined) sets.push(["registration_closes_at = ?", patch.registrationClosesAt]);
+  if (patch.durationPattern !== undefined) sets.push(["duration_pattern = ?", patch.durationPattern]);
+  if (patch.durationConfig !== undefined) sets.push(["duration_config_json = ?", patch.durationConfig ? JSON.stringify(patch.durationConfig) : null]);
   if (sets.length) {
     await db.prepare(`UPDATE events SET ${sets.map(([s]) => s).join(", ")}, updated_at = ? WHERE id = ?`).bind(...sets.map(([, v]) => v), now(), eventId).run();
   }

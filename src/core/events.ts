@@ -169,7 +169,7 @@ export function searchAndRank<T extends EventRecord>(
 }
 
 // Jalali conversion lives in ./jalali (single source of truth, shared with profileFields).
-export { jalaliToIso, isoToJalali, parseJalaliDateTime } from "./jalali";
+export { jalaliToIso, isoToJalali, parseJalaliDateTime, jalaliPartsNeedConfirmation } from "./jalali";
 
 /** Decide whether a role may approve publication for an organization (§16.1). */
 export function canDecidePublication(role: OrgRole | null | undefined): boolean {

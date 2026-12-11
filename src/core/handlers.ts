@@ -95,12 +95,41 @@ export function eventHomeKeyboard(eventId: string, opts: { published?: boolean; 
   return rows;
 }
 
-/** Dates submenu: start/end editors with filled/empty emoji, clear lives in each prompt. */
-export function eventDatesKeyboard(eventId: string, hasStart: boolean, hasEnd: boolean): OutgoingMessage["keyboard"] {
+/**
+ * Dates submenu (PLAN §6.1/§6.3): start/end, registration window and
+ * duration pattern — filled/empty emoji like the profile grid.
+ */
+export function eventDatesKeyboard(eventId: string, opts: { hasStart: boolean; hasEnd: boolean; hasRegStart: boolean; hasRegEnd: boolean }): OutgoingMessage["keyboard"] {
+  const d = (label: string, filled: boolean, which: string) => ({
+    label: `${filled ? "🗓️" : "❌"} ${label}`,
+    callbackData: `${cb.eventEdit}:${which}:${eventId}`,
+  });
   return [
-    [{ label: `${hasStart ? "🗓️" : "❌"} ${fa.eventEditStart}`, callbackData: `${cb.eventEdit}:starts_at:${eventId}` }],
-    [{ label: `${hasEnd ? "🗓️" : "❌"} ${fa.eventEditEnd}`, callbackData: `${cb.eventEdit}:ends_at:${eventId}` }],
+    [d(fa.eventEditStart, opts.hasStart, "starts_at"), d(fa.eventEditEnd, opts.hasEnd, "ends_at")],
+    [d(fa.eventEditRegStart, opts.hasRegStart, "reg_starts_at"), d(fa.eventEditRegEnd, opts.hasRegEnd, "reg_ends_at")],
+    [{ label: `🔁 ${fa.eventEditDuration}`, callbackData: `${cb.eventEdit}:duration:${eventId}` }],
     [{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }],
+  ];
+}
+
+/** Duration-pattern choice (PLAN §6.3): one-day / multi-day / recurring. */
+export function eventDurationKeyboard(eventId: string): OutgoingMessage["keyboard"] {
+  return [
+    [
+      { label: fa.durationOneDay, callbackData: cb.durationOne },
+      { label: fa.durationMultiDay, callbackData: cb.durationMulti },
+    ],
+    [{ label: fa.durationRecurring, callbackData: cb.durationRecurring }],
+    [{ label: fa.back, callbackData: `${cb.eventEdit}:dates:${eventId}` }],
+  ];
+}
+
+/** Recurring registration coverage: whole series vs per session (PLAN §6.3). */
+export function durationCoversKeyboard(eventId: string): OutgoingMessage["keyboard"] {
+  return [
+    [{ label: fa.durationWholeSeries, callbackData: cb.durationWhole }],
+    [{ label: fa.durationPerSession, callbackData: cb.durationPerSession }],
+    [{ label: fa.back, callbackData: `${cb.eventEdit}:duration:${eventId}` }],
   ];
 }
 
@@ -432,6 +461,11 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "findTags":
     case "eventCancelAsk":
     case "eventCancelAsk2":
+    case "durationOne":
+    case "durationMulti":
+    case "durationRecurring":
+    case "durationWhole":
+    case "durationPerSession":
     case "eventClearExec":
     case "formMetaClearExec":
     case "eventClear1":
