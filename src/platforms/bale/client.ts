@@ -6,6 +6,11 @@ import { fa, cb } from "../telegram/texts";
  * Telegram's, so shape mirrors src/platforms/telegram/client.ts).
  * Base: https://tapi.bale.ai/bot<token>/<METHOD>
  */
+/** Bale button serialization: never include `style` — Bale choice buttons broke with it (spec §4). */
+export function baleKeyboard(kb?: OutgoingMessage["keyboard"]) {
+  return kb?.map((row) => row.map((b) => ({ text: b.label, callback_data: b.callbackData })));
+}
+
 export class BaleClient {
   constructor(private token: string) {}
 
@@ -25,14 +30,14 @@ export class BaleClient {
       chat_id: msg.chatId,
       text: msg.text,
       ...(msg.keyboard
-        ? { reply_markup: { inline_keyboard: msg.keyboard.map((row) => row.map((b) => ({ text: b.label, callback_data: b.callbackData }))) } }
+        ? { reply_markup: { inline_keyboard: baleKeyboard(msg.keyboard) } }
         : {}),
     });
   }
 
   async editMessageText(chatId: string, messageId: string, text: string, keyboard?: OutgoingMessage["keyboard"], _html?: string): Promise<void> {
     void _html; // Telegram-only rich variant — Bale edits with plain text.
-    const inline = keyboard?.map((row) => row.map((b) => ({ text: b.label, callback_data: b.callbackData }))) ?? [];
+    const inline = baleKeyboard(keyboard) ?? [];
     await this.call("editMessageText", {
       chat_id: chatId,
       message_id: messageId,

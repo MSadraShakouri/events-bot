@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import worker from "../src/worker";
 import { handleMessage, handleCallback, profileViewText, profileViewHtml, fieldGridKeyboard, advancedKeyboard } from "../src/core/handlers";
-import { PROFILE_FIELDS, displayValue } from "../src/core/profileFields";
+import { PROFILE_FIELDS, displayValue, canonicalPhone, normalizeName, parseBirthday, toLatinDigits, toPersianDigits } from "../src/core/profileFields";
+import { baleKeyboard } from "../src/platforms/bale/client";
 import { getProfile } from "../src/db/profile";
 import { getFlow, saveFlow, clearFlow } from "../src/db/flow";
 import { createLinkCode, consumeLinkCode, unlinkAccount, deleteUserData, hashCode } from "../src/db/link";
@@ -172,11 +173,110 @@ describe("profile fields", () => {
   });
   it("validates phone / national id", () => {
     const phone = PROFILE_FIELDS.find((f) => f.key === "phone_number")!;
-    expect(phone.validate!("09123456789")).toBeNull();
+    // Any accepted prefix canonicalizes to 912… (spec §7)
+    for (const v of ["09123456789", "9123456789", "+989123456789", "00989123456789", "۰۹۱۲۳۴۵۶۷۸۹", "٠٩١٢٣٤٥٦٧٨٩"]) {
+      expect(phone.validate!(v)).toBeNull();
+      expect(phone.normalize!(v)).toBe("9123456789");
+    }
     expect(phone.validate!("123")).not.toBeNull();
+    expect(displayValue(phone, "9123456789")).toBe("09123456789");
     const nid = PROFILE_FIELDS.find((f) => f.key === "national_id")!;
     expect(nid.validate!("1234567890")).toBeNull();
     expect(nid.validate!("123")).not.toBeNull();
+    expect(nid.normalize!("۱۲۳۴۵۶۷۸۹۰")).toBe("1234567890");
+    expect(displayValue(nid, "1234567890")).toBe("۱۲۳۴۵۶۷۸۹۰");
+  });
+  it("digit normalization ×3 scripts (spec §5/§8)", () => {
+    expect(toLatinDigits("۰۹۱۲٣٤۵۶")).toBe("09123456");
+    expect(toPersianDigits("09123456")).toBe("۰۹۱۲۳۴۵۶");
+    const card = PROFILE_FIELDS.find((f) => f.key === "bank_card_number")!;
+    expect(card.normalize!("۶۰۳۷ ۹۹۰۰ ۰۰۰۰ ۰۰۰۰")).toBe("6037990000000000");
+    expect(card.validate!("٦٠٣٧٩٩٠٠٠٠٠٠٠٠٠٠")).toBeNull(); // Arabic digits
+    const stu = PROFILE_FIELDS.find((f) => f.key === "student_number")!;
+    expect(stu.normalize!("۱۲۳ 456")).toBe("123456");
+    expect(displayValue(stu, "123456")).toBe("۱۲۳۴۵۶");
+  });
+  it("entry year: 2-digit + 3-digit + 4-digit (spec §6)", () => {
+    const yr = PROFILE_FIELDS.find((f) => f.key === "entry_year")!;
+    expect(yr.normalize!("99")).toBe("1399");
+    expect(yr.normalize!("03")).toBe("1403");
+    expect(yr.normalize!("399")).toBe("1399");
+    expect(yr.normalize!("۱۳۹۹")).toBe("1399");
+    expect(yr.validate!("99")).toBeNull();
+    expect(yr.validate!("1399")).toBeNull();
+    expect(yr.validate!("1299")).not.toBeNull(); // below 1370
+    expect(displayValue(yr, "1399")).toBe("۱۳۹۹");
+  });
+  it("birthday Jalali parsing (spec §9)", () => {
+    const dob = PROFILE_FIELDS.find((f) => f.key === "date_of_birth")!;
+    for (const v of ["1384/07/12", "1384-07-12", "1384.07.12", "1384 07 12", "۱۳۸۴/۰۷/۱۲", "١٣٨٤/٠٧/١٢"]) {
+      expect(dob.validate!(v)).toBeNull();
+    }
+    expect(dob.validate!("07/12")).toContain("سال را هم بنویسید");
+    expect(dob.validate!("1384/13/01")).not.toBeNull();
+    expect(dob.validate!("1384/12/30")).not.toBeNull(); // 1384 is not a leap year (Esfand 29)
+    expect(dob.validate!("1392/12/30")).toBeNull(); // 1392 IS a leap year (Esfand 30)
+    expect(dob.validate!("1384/00/10")).not.toBeNull();
+    const p = parseBirthday("۱۳۸۴/۰۷/۱۲");
+    expect(typeof p).not.toBe("string");
+    if (typeof p !== "string") {
+      expect(p.display).toBe("۱۲ مهر ۱۳۸۴");
+      expect(dob.normalize!("۱۳۸۴/۰۷/۱۲")).toBe("1384/07/12");
+    }
+    expect(dob.validate!("84/07/12")).toBeNull(); // 2-digit year ok
+    // Display via stored value renders month name
+    expect(displayValue(dob, "1384/07/12")).toBe("۱۲ مهر ۱۳۸۴");
+  });
+  it("name normalization: ي/ك -> ی/ک, preserves ئ + ZWNJ (spec §10)", () => {
+    expect(normalizeName("محمد")).toBe("محمد");
+    expect(normalizeName("علي")).toBe("علی");
+    expect(normalizeName("باباک")).toBe("باباک");
+    const first = PROFILE_FIELDS.find((f) => f.key === "first_name")!;
+    expect(first.normalize!("  علي  رضا ")).toBe("علی رضا");
+    expect(normalizeName("ائمه")).toBe("ائمه"); // ئ kept
+    expect(normalizeName("می‌خواهم")).toBe("می‌خواهم"); // ZWNJ kept
+  });
+  it("education: کاردانی gone from options, legacy value still displays (spec §3)", () => {
+    const edu = PROFILE_FIELDS.find((f) => f.key === "education_level")!;
+    expect(edu.options!.map((o) => o.value)).not.toContain("associate");
+    expect(displayValue(edu, "associate")).toBe("کاردانی");
+    expect(displayValue(edu, "bachelor")).toBe("کارشناسی");
+  });
+  it("Bale buttons never carry style; Telegram keeps it (spec §4)", () => {
+    const kb: NonNullable<ReturnType<typeof advancedKeyboard>> = advancedKeyboard()!;
+    const ser = baleKeyboard(kb)!;
+    expect(JSON.stringify(ser)).not.toContain("style");
+    for (const row of ser) for (const b of row) expect(Object.keys(b)).toEqual(["text", "callback_data"]);
+    // Telegram path serializes style untouched (colored delete button)
+    const del = kb.flat().find((b) => b.callbackData === "dd")!;
+    expect(del.style).toBe("danger");
+  });
+  it("return buttons: every form entry goes back to its previous screen (spec §2)", () => {
+    const cq = (data: string) => ({ platform: "telegram" as const, platformUserId: "1", chatId: "42", callbackQueryId: "1", data });
+    const lastCb = (out: { keyboard?: { callbackData: string }[][] }) => out.keyboard!.flat().at(-1)!.callbackData;
+    const entry = handleCallback(cq("pf:first_name"))[0]!;
+    expect(lastCb(entry)).toBe("pe"); // field -> edit grid
+    const rec = handleCallback(cq("rec"))[0]!;
+    expect(lastCb(rec)).toBe("adv"); // ask-old -> advanced
+    const adv = handleCallback(cq("adv"))[0]!;
+    expect(lastCb(adv)).toBe("i"); // advanced -> info
+    const choice = handleCallback(cq("pf:education_level"))[0]!;
+    expect(lastCb(choice)).toBe("pe"); // choice -> edit grid
+    // /cancel is gone: unknown commands fall through to the main menu
+    expect(parseCallback("x").kind).toBe("unknown");
+    const called = handleMessage({ platform: "telegram", platformUserId: "1", chatId: "42", text: "/cancel" })[0]!;
+    expect(called.text).toContain(fa.unknownCommand);
+  });
+  it("canonicalPhone matrix + storage/display split (spec §7)", () => {
+    expect(canonicalPhone("09123456789")).toBe("9123456789");
+    expect(canonicalPhone("9123456789")).toBe("9123456789");
+    expect(canonicalPhone("+989123456789")).toBe("9123456789");
+    expect(canonicalPhone("00989123456789")).toBe("9123456789");
+    expect(canonicalPhone("989123456789")).toBe("9123456789");
+    expect(canonicalPhone("0912 345 6789")).toBe("9123456789");
+    expect(canonicalPhone("0912-345-6789")).toBe("9123456789");
+    expect(canonicalPhone("08001234567")).toBeNull();
+    expect(canonicalPhone("123")).toBeNull();
   });
   it("masks bank card in display", () => {
     const card = PROFILE_FIELDS.find((f) => f.key === "bank_card_number")!;
@@ -216,10 +316,11 @@ describe("profile fields", () => {
   it("profile summary: partial profile mixes ❌ lines and filled lines", () => {
     const partial: Record<string, string | null> = Object.fromEntries(PROFILE_FIELDS.map((f) => [f.key, null]));
     partial.first_name = "Sadra";
-    partial.phone_number = "09123456789";
+    partial.phone_number = "9123456789";
     const text = profileViewText(partial);
     expect(text).toContain("پایه");
     expect(text).toContain("🧍 نام: Sadra");
+    // Stored canonical "912…" -> displayed "0912…" (English digits).
     expect(text).toContain("📱 شماره موبایل: 09123456789");
     expect(text).toContain("❌ شماره دانشجویی");
     expect(text).toContain("❌ شماره کارت بانکی");
@@ -262,7 +363,9 @@ describe("profile fields", () => {
     expect(adv.text).toContain(fa.crumbAdvanced);
     expect(adv.html).toContain("<blockquote>");
     const menu = handleCallback({ ...cq, data: "m" })[0]!;
-    expect(menu.html).toContain("<h3>🏠 منوی اصلی</h3>");
+    // Home button = /start screen (main-menu parity), not a bare label.
+    expect(menu.html).toContain("<b>سلام 👋</b>");
+    expect(menu.html).toContain("خوش آمدید");
   });
 
   it("danger buttons declare style; safe buttons stay plain", () => {
@@ -279,12 +382,20 @@ describe("profile fields", () => {
     expect(cancel.style).toBeUndefined();
   });
 
-  it("main menu is a proper screen, not a bare label", () => {
+  it("main menu button shows the /start home screen", () => {
     const cq = { platform: "telegram" as const, platformUserId: "1", chatId: "42", callbackQueryId: "1", data: "m" };
     const out = handleCallback(cq)[0]!;
-    expect(out.text).toContain("🏠 منوی اصلی");
-    expect(out.text).toContain("👇");
+    expect(out.text).toContain("سلام");
+    expect(out.text).toContain("خوش آمدید");
+    expect(out.html).toContain("<b>سلام 👋</b>");
     expect(out.keyboard).toHaveLength(3);
+    // Identical to /start (same first name for fair comparison)
+    const cqNamed = { ...cq, firstName: "Sadra" };
+    const outNamed = handleCallback(cqNamed)[0]!;
+    const start = handleMessage({ platform: "telegram", platformUserId: "1", chatId: "42", text: "/start", firstName: "Sadra" })[0]!;
+    expect(outNamed.text).toBe(start.text);
+    expect(outNamed.html).toBe(start.html);
+    expect(outNamed.keyboard).toEqual(start.keyboard);
   });
 });
 

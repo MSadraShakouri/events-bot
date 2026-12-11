@@ -25,6 +25,123 @@ export interface ProfileField {
 const nonEmpty = (label: string) => (input: string) =>
   input.length === 0 ? `${label} نمی‌تواند خالی باشد.` : input.length > 100 ? `${label} خیلی طولانی است (حداکثر ۱۰۰ کاراکتر).` : null;
 
+/**
+ * Digit normalization: Persian (۰-۹) + Arabic (٠-٩) → Latin (0-9).
+ * Applied to every numeric input before validation/storage (spec §5).
+ */
+export function toLatinDigits(s: string): string {
+  return s.replace(/[۰-۹٠-٩]/g, (ch) => {
+    const code = ch.charCodeAt(0);
+    if (code >= 0x06f0 && code <= 0x06f9) return String(code - 0x06f0);
+    if (code >= 0x0660 && code <= 0x0669) return String(code - 0x0660);
+    return ch;
+  });
+}
+
+/** Latin → Persian digits for display (normal numbers only). */
+export function toPersianDigits(s: string): string {
+  return s.replace(/[0-9]/g, (ch) => String.fromCharCode(0x06f0 + (ch.charCodeAt(0) - 0x30)));
+}
+
+/**
+ * Name normalization: Arabic letterforms ي/ك → Persian ی/ک.
+ * ئ (U+0626), ة and ZWNJ (‌) are kept untouched — only ي/ك (and ؤ/إ/أ) map.
+ */
+export function normalizeName(s: string): string {
+  return s
+    .replace(/ي/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/ؤ/g, "و")
+    .replace(/إ/g, "ا")
+    .replace(/أ/g, "ا")
+    .replace(/ٱ/g, "ا")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Resolve 2-/3-digit year prefixes: 99 -> 1399, 399 -> 1399, 04 -> 1404. */
+export function expandYear(digits: string): string {
+  if (digits.length === 2) return (Number(digits) <= 50 ? "14" : "13") + digits;
+  if (digits.length === 3) return "1" + digits;
+  return digits;
+}
+
+/**
+ * Phone canonicalization: any accepted form
+ * (0912…, 912…, +98912…, 0098912…, Persian digits)
+ * → stored canonical "912…" (no leading zero, no country code).
+ * displayValue renders it back as 0912… everywhere.
+ */
+export function canonicalPhone(raw: string): string | null {
+  let s = toLatinDigits(raw).replace(/[\s-]/g, "");
+  if (s.startsWith("+98")) s = s.slice(3);
+  else if (s.startsWith("0098")) s = s.slice(4);
+  else if (s.startsWith("98") && s.length >= 12) s = s.slice(2);
+  if (s.startsWith("0")) s = s.slice(1);
+  return /^9\d{9}$/.test(s) ? s : null;
+}
+
+export const JALALI_MONTH_NAMES = [
+  "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+  "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
+] as const;
+
+/** Leap year in the Persian calendar (33-year cycle). */
+export function isJalaliLeap(year: number): boolean {
+  return ((year % 33) + 1) % 33 < 8;
+}
+
+export function jalaliMonthDays(year: number, month: number): number {
+  if (month >= 1 && month <= 6) return 31;
+  if (month >= 7 && month <= 11) return 30;
+  if (month === 12) return isJalaliLeap(year) ? 30 : 29;
+  return 0;
+}
+
+export interface ParsedBirthday {
+  year: number;
+  month: number;
+  day: number;
+  /** Persian-digits display with month name: «۱۲ مهر ۱۳۸۴». */
+  display: string;
+  /** 2-digit (or 3-digit) year was expanded — needs confirmation button. */
+  expanded: boolean;
+}
+
+/**
+ * Parse Jalali birthday input `YYYY/MM/DD` (separators `/ - .` or spaces).
+ * Accepts Persian/Arabic/English digits and 2-digit years.
+ * Returns error text (Persian) when invalid.
+ */
+export function parseBirthday(raw: string, nowYear: number = 1410): ParsedBirthday | string {
+  const s = toLatinDigits(raw).trim();
+  // Missing year: exactly two numbers (07/12) — must error before the
+  // general regex, which would otherwise split it as Y/M/D (07 / 1 / 2).
+  if (/^\d{1,2}\s*[\/.\-]\s*\d{1,2}$/.test(s) || /^\d{1,2}\s+\d{1,2}$/.test(s)) {
+    return "سال را هم بنویسید. مثلاً: ۱۳۸۴/۰۷/۱۲";
+  }
+  const m = s.match(/^(\d{2,4})\s*[\/.\-]?\s*(\d{1,2})\s*[\/.\-]?\s*(\d{1,2})$/);
+  if (!m) {
+    return "تاریخ تولد را به شکل YYYY/MM/DD بنویسید، مثلاً ۱۳۸۴/۰۷/۱۲";
+  }
+  const [, yRaw, moRaw, dRaw] = m;
+  const expanded = yRaw!.length < 4;
+  const year = Number(expandYear(yRaw!));
+  const month = Number(moRaw);
+  const day = Number(dRaw);
+  const maxDay = jalaliMonthDays(year, month);
+  if (year < nowYear - 100 || year > nowYear || month < 1 || month > 12 || day < 1 || day > maxDay) {
+    return "تاریخ تولد معتبر نیست. توجه کنید: ۶ ماه اول ۳۱ روز، ۵ ماه بعد ۳۰ روز و اسفند ۲۹ یا ۳۰ روز است.";
+  }
+  return {
+    year,
+    month,
+    day,
+    display: `${toPersianDigits(String(day))} ${JALALI_MONTH_NAMES[month - 1]} ${toPersianDigits(String(year))}`,
+    expanded,
+  };
+}
+
 const simpleText = (label: string): ProfileField => ({
   key: "",
   labelFa: label,
@@ -35,8 +152,8 @@ const simpleText = (label: string): ProfileField => ({
 void simpleText;
 
 export const PROFILE_FIELDS: ProfileField[] = [
-  { key: "first_name", emoji: "🧍", labelFa: "نام", kind: "text", validate: nonEmpty("نام") },
-  { key: "last_name", emoji: "🏷️", labelFa: "نام خانوادگی", kind: "text", validate: nonEmpty("نام خانوادگی") },
+  { key: "first_name", emoji: "🧍", labelFa: "نام", kind: "text", normalize: normalizeName, validate: nonEmpty("نام") },
+  { key: "last_name", emoji: "🏷️", labelFa: "نام خانوادگی", kind: "text", normalize: normalizeName, validate: nonEmpty("نام خانوادگی") },
   {
     key: "gender", emoji: "🚻",
     labelFa: "جنسیت",
@@ -51,48 +168,59 @@ export const PROFILE_FIELDS: ProfileField[] = [
     labelFa: "مقطع تحصیلی",
     kind: "choice",
     options: [
-      { value: "associate", labelFa: "کاردانی" },
+      // NOTE: "associate/کاردانی" removed from options (was requested out).
+      // Old stored values still render via displayValue fallback.
       { value: "bachelor", labelFa: "کارشناسی" },
       { value: "master", labelFa: "کارشناسی ارشد" },
       { value: "phd", labelFa: "دکتری" },
     ],
   },
-  { key: "field_of_study", emoji: "📚", labelFa: "رشته تحصیلی", kind: "text", validate: nonEmpty("رشته تحصیلی") },
+  { key: "field_of_study", emoji: "📚", labelFa: "رشته تحصیلی", kind: "text", normalize: normalizeName, validate: nonEmpty("رشته تحصیلی") },
   {
     key: "entry_year", emoji: "🗓️",
     labelFa: "سال ورود به دانشگاه",
     kind: "text",
-    validate: (v) => (/^\d{4}$/.test(v) && Number(v) >= 1370 && Number(v) <= 1450 ? null : "سال ورود باید یک عدد ۴ رقمی معتبر باشد، مثلاً ۱۴۰۳."),
+    normalize: (v) => expandYear(toLatinDigits(v).replace(/[^0-9]/g, "")),
+    validate: (v) => {
+      const d = toLatinDigits(v).replace(/[^0-9]/g, "");
+      if (!/^(\d{2}|\d{3}|\d{4})$/.test(d)) return "سال ورود را درست بنویسید، مثلاً ۱۳۹۹ یا ۹۹.";
+      const y = Number(expandYear(d));
+      return y >= 1370 && y <= 1450 ? null : "سال ورود باید بین ۱۳۷۰ تا ۱۴۵۰ باشد.";
+    },
   },
   {
     key: "phone_number", emoji: "📱",
     labelFa: "شماره موبایل",
     kind: "text",
-    validate: (v) => (/^09\d{9}$/.test(v) ? null : "شماره موبایل باید با 09 شروع و ۱۱ رقم باشد، مثلاً 09123456789."),
+    normalize: (v) => canonicalPhone(v) ?? toLatinDigits(v).replace(/[\s-]/g, ""),
+    validate: (v) => (canonicalPhone(v) !== null ? null : "شماره موبایل معتبر نیست. مثلاً: 09123456789"),
   },
   {
     key: "student_number", emoji: "🎫",
     labelFa: "شماره دانشجویی",
     kind: "text",
-    validate: (v) => (/^\d{5,15}$/.test(v) ? null : "شماره دانشجویی باید ۵ تا ۱۵ رقم باشد."),
+    normalize: (v) => toLatinDigits(v).replace(/[\s-]/g, ""),
+    validate: (v) => (/^\d{5,15}$/.test(toLatinDigits(v).replace(/[\s-]/g, "")) ? null : "شماره دانشجویی باید ۵ تا ۱۵ رقم باشد."),
   },
   {
     key: "national_id", emoji: "🪪",
     labelFa: "شماره ملی",
     kind: "text",
-    validate: (v) => (/^\d{10}$/.test(v) ? null : "شماره ملی باید دقیقاً ۱۰ رقم باشد."),
+    normalize: (v) => toLatinDigits(v).replace(/[\s-]/g, ""),
+    validate: (v) => (/^\d{10}$/.test(toLatinDigits(v).replace(/[\s-]/g, "")) ? null : "شماره ملی باید دقیقاً ۱۰ رقم باشد."),
   },
-  { key: "father_name", emoji: "👪", labelFa: "نام پدر", kind: "text", validate: nonEmpty("نام پدر") },
+  { key: "father_name", emoji: "👪", labelFa: "نام پدر", kind: "text", normalize: normalizeName, validate: nonEmpty("نام پدر") },
   {
     key: "date_of_birth", emoji: "🎂",
     labelFa: "تاریخ تولد",
     kind: "text",
+    normalize: (v) => {
+      const p = parseBirthday(v);
+      return typeof p === "string" ? toLatinDigits(v) : `${p.year}/${String(p.month).padStart(2, "0")}/${String(p.day).padStart(2, "0")}`;
+    },
     validate: (v) => {
-      const m = v.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-      if (!m) return "تاریخ تولد را به شکل YYYY/MM/DD بنویسید، مثلاً 1384/05/12.";
-      const [, y, mo, d] = m;
-      const yy = Number(y), mm = Number(mo), dd = Number(d);
-      return yy >= 1330 && yy <= 1420 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 ? null : "تاریخ تولد معتبر نیست.";
+      const p = parseBirthday(v);
+      return typeof p === "string" ? p : null;
     },
   },
   {
@@ -114,19 +242,36 @@ export const PROFILE_FIELDS: ProfileField[] = [
     key: "bank_card_number", emoji: "💳",
     labelFa: "شماره کارت بانکی",
     kind: "text",
-    normalize: (v) => v.replace(/[\s-]/g, ""),
-    validate: (v) => (/^\d{16}$/.test(v.replace(/[\s-]/g, "")) ? null : "شماره کارت باید دقیقاً ۱۶ رقم باشد."),
+    normalize: (v) => toLatinDigits(v).replace(/[\s-]/g, ""),
+    validate: (v) => (/^\d{16}$/.test(toLatinDigits(v).replace(/[\s-]/g, "")) ? null : "شماره کارت باید دقیقاً ۱۶ رقم باشد."),
   },
 ];
 
 export const FIELD_BY_KEY = new Map(PROFILE_FIELDS.map((f) => [f.key, f]));
 export const FIELD_INDEX = new Map(PROFILE_FIELDS.map((f, i) => [f.key, i]));
 
-/** Persian display value for a stored profile value (choice → label, card → masked). */
+/**
+ * Persian display value for a stored profile value.
+ * - phone: stored "912…" → displayed "0912…" (English digits)
+ * - bank card: masked "•••• 1234" (English digits)
+ * - birthdate: "۱۲ مهر ۱۳۸۴" (Persian digits + month name)
+ * - other numbers (year, student, national): Persian digits
+ * - choices: label; legacy stored values (associate) still render
+ */
 export function displayValue(field: ProfileField, value: string | null | undefined): string {
   if (!value) return "—";
+  if (field.key === "education_level" && value === "associate") return "کاردانی";
   if (field.key === "bank_card_number") return `•••• ${value.slice(-4)}`;
+  if (field.key === "phone_number") return `0${value}`;
+  if (field.key === "date_of_birth") {
+    const parsed = parseBirthday(value);
+    if (typeof parsed !== "string") return parsed.display;
+    return value;
+  }
   if (field.options) return field.options.find((o) => o.value === value)?.labelFa ?? value;
+  if (field.key === "student_number" || field.key === "national_id" || field.key === "entry_year") {
+    return toPersianDigits(value);
+  }
   return value;
 }
 

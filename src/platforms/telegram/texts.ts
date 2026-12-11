@@ -41,8 +41,6 @@ export const fa = {
   advanced: "⚙️ پیشرفته",
   advancedHint: "⚙️ پیشرفته\n\n🔗 اتصال تلگرام و بله: دو طرفه و برابر — در هر پلتفرم کد بسازید و در پلتفرم دیگر وارد کنید تا هر دو حساب یک انسان و یک پروفایل باشند.\n\n🆘 بازیابی حساب: اگر به حساب قبلی دسترسی ندارید، درخواست می‌فرستید و مالک بات بعد از بررسی منتقلش می‌کند.\n\n🔌 قطع اتصال: جدا کردن همین حساب (اطلاعات می‌ماند)\n🗑️ حذف اطلاعات: پاک شدن کامل پروفایل",
   back: "↩️ بازگشت",
-  cancel: "❌ انصراف",
-  cancelled: "عملیات لغو شد.",
   saved: (field: string, value: string) => `«${field}» به «${value}» به‌روزرسانی شد.`,
   saveValue: (key: string, value: string) => `«${key}» به «${value}» به‌روزرسانی شد.`,
   backToMenu: "🏠 بازگشت به منو",
@@ -60,10 +58,25 @@ export const fa = {
   linkPlaceholderData: "حساب جدید شما روی این پلتفرم قبلاً اطلاعاتی دارد و اتصال خودکار ممکن نیست. برای راهنمایی، درخواست بازیابی ثبت کنید.",
   // --- Recovery: owner-mediated ticket, NOT self-serve ---
   recoverAccount: "🆘 بازیابی حساب",
-  recoverAskOld: "برای بازیابی، نام کاربری (یوزرنیم بدون @) یا شناسه‌ی عددی حساب قبلی‌تان را بفرستید:\n\nمثال: oldusername یا 123456789\n\n(یا /cancel برای انصراف)",
+  recoverAskOld: "برای بازیابی، نام کاربری (یوزرنیم بدون @) یا شناسه‌ی عددی حساب قبلی‌تان را بفرستید:\n\nمثال: oldusername یا 123456789\n\nبرای انصراف «↩️ بازگشت» را بزنید.",
   recoverAskReason: "در یک جمله بگویید چه اتفاقی افتاده است (مثلاً: گوشی‌ام را گم کردم / شماره‌ام عوض شده / به حساب قبلی دسترسی ندارم):",
   recoverSubmitted: "درخواست بازیابی شما ثبت و برای مالک بات ارسال شد. 🙏 بعد از بررسی و تأیید، حساب قبلی شما به این حساب منتقل می‌شود و همین‌جا خبرتان می‌کنیم.",
   recoverCancelled: "درخواست بازیابی لغو شد.",
+  // --- Confirmation fields (year + birthday) ---
+  confirmYes: "✅ بله، درست است",
+  entryYearPrompt: "سال ورود به دانشگاه را بنویسید. می‌توانید دو رقم هم بزنید (مثلاً ۰۳ برای ۱۴۰۳).",
+  entryYearPromptHtml: "<h3>🗓️ سال ورود به دانشگاه</h3><p>دو رقم هم قابل قبول است — مثلاً <b>۰۳</b> یعنی <b>۱۴۰۳</b></p>",
+  entryYearConfirm: (year: string) => `سال ورود: ${year}\n\nدرست است؟`,
+  entryYearConfirmHtml: (year: string) => `<p>سال ورود: <b>${year}</b></p><p>درست است؟</p>`,
+  dobPrompt: "تاریخ تولد را به شکل YYYY/MM/DD بنویسید. مثلاً: ۱۳۸۴/۰۷/۱۲",
+  dobPromptHtml: "<h3>🎂 تاریخ تولد</h3><p>به شکل <b>سال/ماه/روز</b> بنویسید. مثلاً: <b>۱۳۸۴/۰۷/۱۲</b></p>",
+  dobConfirm: (display: string) => `تاریخ تولد: ${display}\n\nدرست است؟`,
+  dobConfirmHtml: (display: string) => `<p>🎂 تاریخ تولد: <b>${display}</b></p><p>درست است؟</p>`,
+  homeScreen: (name?: string) => (name ? `سلام${name} 👋` : "سلام 👋") + "\nبه بات رویدادهای دانشگاه خوارزمی خوش آمدید.\n\nاز منوی زیر ادامه دهید:",
+  // --- Return-to-previous ---
+  backToPrev: "↩️ بازگشت",
+  backToEditGrid: "↩️ بازگشت به ویرایش",
+  backToAskOld: "↩️ بازگشت به مرحله قبل",
   ownerTicket: (platform: string, newUser: string, oldId: string, reason: string) =>
     `🆘 درخواست بازیابی حساب\n\nپلتفرم: ${platform}\nحساب جدید: ${newUser}\nحساب قبلی (ادعاشده): ${oldId}\nدلیل: ${reason}\n\nبا تأیید، پروفایل حساب قبلی به حساب جدید منتقل می‌شود و اتصال قبلی قطع می‌گردد. از روی پروفایل قبلی (شماره دانشجویی/ملی و…) هویت را بررسی کنید.`,
   approveTicket: "✅ تأیید و انتقال",
@@ -97,10 +110,11 @@ export const cb = {
   deleteData: "dd",
   confirmUnlink: "cu",
   confirmDelete: "cd",
-  cancelFlow: "x",
   backToMenu: "b",
   advanced: "adv",
   recover: "rec",
+  confirmYes: "cfy",
+  recoverBack: "recb",
 } as const;
 
 /**
@@ -108,7 +122,7 @@ export const cb = {
  * Formats: single-letter tokens, `pf:<fieldKey>`, `pc:<fieldKey>:<value>`.
  */
 export type ParsedCallback =
-  | { kind: "menu" | "find" | "create" | "info" | "editProfile" | "advanced" | "linkAccount" | "recover" | "unlinkAccount" | "deleteData" | "confirmUnlink" | "confirmDelete" | "cancelFlow" | "backToMenu" }
+  | { kind: "menu" | "find" | "create" | "info" | "editProfile" | "advanced" | "linkAccount" | "recover" | "unlinkAccount" | "deleteData" | "confirmUnlink" | "confirmDelete" | "backToMenu" | "confirmYes" | "recoverBack" }
   | { kind: "ticketResolve"; decision: "approve" | "reject"; ticketId: string }
   | { kind: "profileField"; key: string }
   | { kind: "profileChoice"; key: string; value: string }
@@ -136,7 +150,8 @@ export function parseCallback(data: string): ParsedCallback {
     case cb.deleteData: return { kind: "deleteData" };
     case cb.confirmUnlink: return { kind: "confirmUnlink" };
     case cb.confirmDelete: return { kind: "confirmDelete" };
-    case cb.cancelFlow: return { kind: "cancelFlow" };
+    case cb.confirmYes: return { kind: "confirmYes" };
+    case cb.recoverBack: return { kind: "recoverBack" };
     case cb.backToMenu: return { kind: "backToMenu" };
     default: return { kind: "unknown" };
   }

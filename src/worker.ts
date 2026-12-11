@@ -7,7 +7,7 @@ import { createTicket, getTicket, approveTicketMove, rejectTicket } from "./db/t
 import { TelegramClient, mainMenuKeyboard, type BotClient, type TelegramUpdate } from "./platforms/telegram/client";
 import { BaleClient } from "./platforms/bale/client";
 import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, FLOW_PROFILE, FLOW_RECOVERY } from "./core/handlers";
-import { FIELD_BY_KEY, displayValue } from "./core/profileFields";
+import { FIELD_BY_KEY, displayValue, canonicalPhone, parseBirthday, toLatinDigits, toPersianDigits } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
 import { PLATFORM_LABEL_FA, otherPlatform, type Platform } from "./core/types";
 import type { IncomingCallback, IncomingMessage, OutgoingMessage } from "./core/types";
@@ -168,14 +168,10 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     const user = await ensureUser(env.DB, incoming);
     const userId = user.id;
 
-    // Recovery wizard (free text in two steps; /cancel exits).
+    // Recovery wizard (two steps; ↩️ button returns to previous screen).
+    // ask_old → advanced; ask_reason → back to ask_old (Option A).
     const flow = await getFlow(env.DB, userId, platform);
     if (flow?.flow === FLOW_RECOVERY) {
-      if (text === "/cancel" || text === "cancel") {
-        await clearFlow(env.DB, userId, platform);
-        await client.sendMessage(await advancedPanel(env, incoming.chatId, userId, fa.recoverCancelled));
-        return;
-      }
       if (flow.step === "await_old" && !text.startsWith("/")) {
         const oldId = text.replace(/^@/, "").trim();
         if (!/^\d{3,}$/.test(oldId) && !/^[a-zA-Z0-9_]{3,32}$/.test(oldId)) {
@@ -183,15 +179,15 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
           return;
         }
         await saveFlow(env.DB, userId, platform, { flow: FLOW_RECOVERY, step: "await_reason", context: { old: oldId } });
-        await client.sendMessage({ chatId: incoming.chatId, text: fa.recoverAskReason });
+        await client.sendMessage({ chatId: incoming.chatId, text: fa.recoverAskReason, keyboard: [[{ label: fa.backToAskOld, callbackData: cb.recoverBack }]] });
         return;
       }
-      if (flow.step === "await_reason" && !text.startsWith("/") && typeof flow.context.old === "string") {
+      if (flow.step === "await_reason" && !text.startsWith("/")) {
         const reason = text.slice(0, 500);
         const ticket = await createTicket(env.DB, {
           userId,
           platform,
-          oldIdentifier: flow.context.old,
+          oldIdentifier: typeof flow.context.old === "string" ? flow.context.old : "",
           reason,
           chatId: incoming.chatId,
           newUsername: incoming.username,
@@ -211,12 +207,46 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     if (flow?.flow === FLOW_PROFILE && flow.step === "await_text" && typeof flow.context.field === "string") {
       const field = FIELD_BY_KEY.get(flow.context.field);
       const value = incoming.text.trim().replace(/\s+/g, " ");
-      if (text === "/cancel" || text === "cancel") {
-        await clearFlow(env.DB, userId, platform);
-        await client.sendMessage(await profilePanel(env, incoming.chatId, userId, fa.cancelled));
-        return;
-      }
       if (field && !text.startsWith("/")) {
+        // Special fields with confirmation: entry_year (short years) and birthday.
+        if (field.key === "entry_year") {
+          const digits = toLatinDigits(value).replace(/[^0-9]/g, "");
+          const err = field.validate?.(value) ?? null;
+          if (err) { await client.sendMessage({ chatId: incoming.chatId, text: err }); return; }
+          if (digits.length === 4) {
+            const stored = field.normalize ? field.normalize(value) : value;
+            await updateProfileField(env.DB, userId, field.key, stored);
+            await clearFlow(env.DB, userId, platform);
+            await client.sendMessage(await profilePanel(env, incoming.chatId, userId, fa.saved(field.labelFa, displayValue(field, stored))));
+            return;
+          }
+          const stored = field.normalize ? field.normalize(value) : value;
+          await saveFlow(env.DB, userId, platform, { flow: FLOW_PROFILE, step: "await_confirm", context: { field: "entry_year", value: stored } });
+          await client.sendMessage({
+            chatId: incoming.chatId,
+            text: fa.entryYearConfirm(toPersianDigits(String(stored))),
+            html: fa.entryYearConfirmHtml(toPersianDigits(String(stored))),
+            keyboard: [[{ label: fa.confirmYes, callbackData: cb.confirmYes }, { label: fa.backToEditGrid, callbackData: cb.editProfile }]],
+          });
+          return;
+        }
+        if (field.key === "date_of_birth") {
+          const parsed = parseBirthday(value);
+          if (typeof parsed === "string") {
+            await client.sendMessage({ chatId: incoming.chatId, text: parsed });
+            return;
+          }
+          const stored = field.normalize ? field.normalize(value) : value;
+          await saveFlow(env.DB, userId, platform, { flow: FLOW_PROFILE, step: "await_confirm", context: { field: "date_of_birth", value: stored } });
+          await client.sendMessage({
+            chatId: incoming.chatId,
+            text: fa.dobConfirm(parsed.display),
+            html: fa.dobConfirmHtml(parsed.display),
+            // One ✅ button only — re-typing is just sending a new message.
+            keyboard: [[{ label: fa.confirmYes, callbackData: cb.confirmYes }, { label: fa.backToEditGrid, callbackData: cb.editProfile }]],
+          });
+          return;
+        }
         const err = field.validate?.(value) ?? null;
         if (err) {
           await client.sendMessage({ chatId: incoming.chatId, text: err });
@@ -237,7 +267,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (text === "/recover") {
       await saveFlow(env.DB, userId, platform, { flow: FLOW_RECOVERY, step: "await_old", context: {} });
-      await client.sendMessage({ chatId: incoming.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]] });
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.back, callbackData: cb.advanced }]] });
       return;
     }
     if (text === "/unlink") {
@@ -297,12 +327,50 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const field = FIELD_BY_KEY.get(parsed.key);
       if (field?.kind === "text") {
         await saveFlow(env.DB, userId, platform, { flow: FLOW_PROFILE, step: "await_text", context: { field: field.key } });
+        // Special prompts for year / birthday (each with its example).
+        if (field.key === "entry_year") {
+          await editOrSend(client, chatId, messageId, {
+            text: fa.entryYearPrompt,
+            html: fa.entryYearPromptHtml,
+            keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]],
+          });
+          return;
+        }
+        if (field.key === "date_of_birth") {
+          await editOrSend(client, chatId, messageId, {
+            text: fa.dobPrompt,
+            html: fa.dobPromptHtml,
+            keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]],
+          });
+          return;
+        }
         await editOrSend(client, chatId, messageId, {
-          text: `${field.labelFa} را وارد کنید (یا /cancel برای انصراف):`,
-          keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]],
+          text: `${field.labelFa} را وارد کنید:`,
+          keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]],
         });
         return;
       }
+    }
+    if (parsed.kind === "confirmYes") {
+      const confirmFlow = await getFlow(env.DB, userId, platform);
+      if (confirmFlow?.flow === FLOW_PROFILE && confirmFlow.step === "await_confirm" && typeof confirmFlow.context.field === "string" && typeof confirmFlow.context.value === "string") {
+        const field = FIELD_BY_KEY.get(confirmFlow.context.field);
+        if (field) {
+          await updateProfileField(env.DB, userId, field.key, confirmFlow.context.value);
+          await client.answerCallbackQuery(cq.id, fa.toastSaved);
+          await clearFlow(env.DB, userId, platform);
+          await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId, fa.saved(field.labelFa, displayValue(field, confirmFlow.context.value))));
+          return;
+        }
+      }
+    }
+    if (parsed.kind === "recoverBack") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_RECOVERY, step: "await_old", context: {} });
+      await editOrSend(client, chatId, messageId, {
+        text: fa.recoverAskOld,
+        keyboard: [[{ label: fa.back, callbackData: cb.advanced }]],
+      });
+      return;
     }
     if (parsed.kind === "profileChoice") {
       const field = FIELD_BY_KEY.get(parsed.key);
@@ -313,9 +381,6 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         return;
       }
     }
-    if (parsed.kind === "cancelFlow") {
-      await clearFlow(env.DB, userId, platform);
-    }
     if (parsed.kind === "linkAccount") {
       await editOrSend(client, chatId, messageId, await startLink(env, chatId, userId, platform));
       return;
@@ -324,7 +389,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       await saveFlow(env.DB, userId, platform, { flow: FLOW_RECOVERY, step: "await_old", context: {} });
       await editOrSend(client, chatId, messageId, {
         text: fa.recoverAskOld,
-        keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]],
+        keyboard: [[{ label: fa.back, callbackData: cb.advanced }]],
       });
       return;
     }

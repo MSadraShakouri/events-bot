@@ -61,7 +61,7 @@ export function fieldGridKeyboard(profile?: Record<string, string | null>): Outg
 export function choiceKeyboard(key: string, options: { value: string; labelFa: string }[]): OutgoingMessage["keyboard"] {
   return [
     ...options.map((o) => [{ label: o.labelFa, callbackData: `pc:${key}:${o.value}` }]),
-    [{ label: fa.cancel, callbackData: cb.cancelFlow }],
+    [{ label: fa.backToEditGrid, callbackData: cb.editProfile }],
   ];
 }
 
@@ -81,6 +81,12 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/** Shared /start-equivalent home screen (menu button shows the same as /start). */
+export function homeScreenMessage(chatId: string, firstName?: string): OutgoingMessage {
+  const name = firstName ? ` ${escapeHtml(firstName)}` : "";
+  return { chatId, text: fa.homeScreen(name), html: fa.welcomeHtml(name), keyboard: mainMenuKeyboard() };
+}
+
 export function handleMessage(msg: IncomingMessage): OutgoingMessage[] {
   const text = msg.text.trim();
   if (text === "/start" || text.startsWith("/start ")) {
@@ -89,8 +95,7 @@ export function handleMessage(msg: IncomingMessage): OutgoingMessage[] {
     if (arg && LINK_CODE_RE.test(arg)) {
       return [{ chatId: msg.chatId, text: fa.linkWithCode(arg), keyboard: mainMenuKeyboard() }];
     }
-    const name = msg.firstName ? ` ${escapeHtml(msg.firstName)}` : "";
-    return [{ chatId: msg.chatId, text: fa.welcome(name), html: fa.welcomeHtml(name), keyboard: mainMenuKeyboard() }];
+    return [homeScreenMessage(msg.chatId, msg.firstName)];
   }
   if (text === "/help") {
     return [{ chatId: msg.chatId, text: fa.help, keyboard: mainMenuKeyboard() }];
@@ -102,17 +107,17 @@ export function handleMessage(msg: IncomingMessage): OutgoingMessage[] {
     return [{ chatId: msg.chatId, text: fa.linkAccount, keyboard: advancedKeyboard() }];
   }
   if (text === "/recover") {
-    return [{ chatId: msg.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]] }];
+    return [{ chatId: msg.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.back, callbackData: cb.advanced }]] }];
   }
   const linkMatch = text.match(/^\/link\s+([A-Za-z0-9]{6,10})$/i);
   if (linkMatch) {
     return [{ chatId: msg.chatId, text: fa.linkWithCode(linkMatch[1]!), keyboard: mainMenuKeyboard() }];
   }
   if (text === "/unlink") {
-    return [{ chatId: msg.chatId, text: fa.confirmUnlink, keyboard: [[{ label: fa.yesUnlink, callbackData: cb.confirmUnlink, style: "danger" }, { label: fa.cancel, callbackData: cb.advanced }]] }];
+    return [{ chatId: msg.chatId, text: fa.confirmUnlink, keyboard: [[{ label: fa.yesUnlink, callbackData: cb.confirmUnlink, style: "danger" }, { label: fa.back, callbackData: cb.advanced }]] }];
   }
   if (text === "/delete") {
-    return [{ chatId: msg.chatId, text: fa.confirmDelete, keyboard: [[{ label: fa.yesDelete, callbackData: cb.confirmDelete, style: "danger" }, { label: fa.cancel, callbackData: cb.advanced }]] }];
+    return [{ chatId: msg.chatId, text: fa.confirmDelete, keyboard: [[{ label: fa.yesDelete, callbackData: cb.confirmDelete, style: "danger" }, { label: fa.back, callbackData: cb.advanced }]] }];
   }
   return [{ chatId: msg.chatId, text: fa.unknownCommand, keyboard: mainMenuKeyboard() }];
 }
@@ -122,7 +127,7 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
 
   switch (parsed.kind) {
     case "menu":
-      return [{ chatId: cq.chatId, text: fa.mainMenu, html: fa.mainMenuHtml, keyboard: mainMenuKeyboard() }];
+      return [homeScreenMessage(cq.chatId, cq.firstName)];
     case "info":
       return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbInfo, fa.yourInfo), html: fa.crumbLineHtml(fa.crumbInfo, fa.yourInfoHtml), keyboard: profileMenuKeyboard() }];
     case "find":
@@ -135,7 +140,7 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
       if (field.kind === "choice" && field.options) {
         return [{ chatId: cq.chatId, text: `«${field.labelFa}» را انتخاب کنید:`, keyboard: choiceKeyboard(field.key, field.options) }];
       }
-      return [{ chatId: cq.chatId, text: `${field.labelFa} را وارد کنید (یا ${fa.cancel} برای انصراف):`, keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]] }];
+      return [{ chatId: cq.chatId, text: `${field.labelFa} را وارد کنید:`, keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]] }];
     }
     case "profileChoice": {
       return [{ chatId: cq.chatId, text: fa.saveValue(parsed.key, parsed.value), keyboard: profileMenuKeyboard() }];
@@ -144,8 +149,13 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
       return [{ chatId: cq.chatId, text: fa.unlinked, keyboard: mainMenuKeyboard() }];
     case "confirmDelete":
       return [{ chatId: cq.chatId, text: fa.deleted, keyboard: mainMenuKeyboard() }];
-    case "cancelFlow":
-      return [{ chatId: cq.chatId, text: fa.cancelled, keyboard: profileMenuKeyboard() }];
+    case "confirmYes":
+      // Handled in worker.ts (DB write); pure-routing fallback keeps the panel.
+      return [{ chatId: cq.chatId, text: fa.yourInfo, html: fa.crumbLineHtml(fa.crumbInfo, fa.yourInfoHtml), keyboard: profileMenuKeyboard() }];
+    case "recoverBack":
+      return [{ chatId: cq.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.back, callbackData: cb.advanced }]] }];
+    case "backToMenu":
+      return [homeScreenMessage(cq.chatId, cq.firstName)];
     case "editProfile":
       return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbEdit, fa.chooseField), html: fa.crumbLineHtml(fa.crumbEdit, fa.chooseFieldHtml), keyboard: fieldGridKeyboard() }];
     case "advanced":
@@ -153,16 +163,16 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "linkAccount":
       return [{ chatId: cq.chatId, text: fa.linkAccount, keyboard: advancedKeyboard() }];
     case "recover":
-      return [{ chatId: cq.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.cancel, callbackData: cb.cancelFlow }]] }];
+      return [{ chatId: cq.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.back, callbackData: cb.advanced }]] }];
     case "unlinkAccount":
-      return [{ chatId: cq.chatId, text: fa.confirmUnlink, keyboard: [[{ label: fa.yesUnlink, callbackData: cb.confirmUnlink, style: "danger" }, { label: fa.cancel, callbackData: cb.advanced }]] }];
+      return [{ chatId: cq.chatId, text: fa.confirmUnlink, keyboard: [[{ label: fa.yesUnlink, callbackData: cb.confirmUnlink, style: "danger" }, { label: fa.back, callbackData: cb.advanced }]] }];
     case "deleteData":
-      return [{ chatId: cq.chatId, text: fa.confirmDelete, keyboard: [[{ label: fa.yesDelete, callbackData: cb.confirmDelete, style: "danger" }, { label: fa.cancel, callbackData: cb.advanced }]] }];
+      return [{ chatId: cq.chatId, text: fa.confirmDelete, keyboard: [[{ label: fa.yesDelete, callbackData: cb.confirmDelete, style: "danger" }, { label: fa.back, callbackData: cb.advanced }]] }];
     case "ticketResolve":
       // Handled in worker.ts (owner check + DB move); never reached via pure routing.
       return [{ chatId: cq.chatId, text: fa.onlyOwner, keyboard: profileMenuKeyboard() }];
     case "backToMenu":
-      return [{ chatId: cq.chatId, text: fa.mainMenu, keyboard: mainMenuKeyboard() }];
+      return [homeScreenMessage(cq.chatId, cq.firstName)];
     case "unknown":
       return [{ chatId: cq.chatId, text: fa.unknownCommand, keyboard: mainMenuKeyboard() }];
   }
