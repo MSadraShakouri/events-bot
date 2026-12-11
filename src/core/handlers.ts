@@ -62,9 +62,35 @@ export function formsKeyboard(): OutgoingMessage["keyboard"] {
 export function fieldTypeKeyboard(): OutgoingMessage["keyboard"] {
   const rows: OutgoingMessage["keyboard"] = [];
   for (let i = 0; i < FORM_FIELD_TYPES.length; i += 2) {
-    rows.push(FORM_FIELD_TYPES.slice(i, i + 2).map(([value, label]) => ({ label, callbackData: `ft:${value}` })));
+    rows.push(FORM_FIELD_TYPES.slice(i, i + 2).map(([value, label]) => ({ label, callbackData: `ftv:${value}` })));
   }
   rows.push([{ label: fa.back, callbackData: cb.myForms }]);
+  return rows;
+}
+
+export function formHomeKeyboard(formId: string): OutgoingMessage["keyboard"] {
+  return [
+    [{ label: fa.formAddQuestion, callbackData: `${cb.formAddField}:${formId}` }],
+    [{ label: fa.formUseProfile, callbackData: `${cb.profileFields}:${formId}` }],
+    [{ label: fa.formPreviewButton, callbackData: `${cb.formPreview}:${formId}` }],
+    [{ label: fa.back, callbackData: cb.myForms }],
+  ];
+}
+
+export function profileFieldPickerKeyboard(formId: string, selected: string[] = []): OutgoingMessage["keyboard"] {
+  const items: Array<[string, string]> = [
+    ["full_name", fa.formProfileFullName],
+    ...ORDERED_FIELDS.filter((f) => !new Set(["first_name", "last_name"]).has(f.key)).map((f) => [f.key, f.labelFa] as [string, string]),
+  ];
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (let i = 0; i < items.length; i += 2) {
+    rows.push(items.slice(i, i + 2).map(([key, label]) => ({
+      label: `${selected.includes(key) ? "✅" : "⬜"} ${label}`,
+      callbackData: `${cb.profileFieldToggle}:${key}`,
+    })));
+  }
+  rows.push([{ label: fa.formProfileSave, callbackData: cb.profileFieldsSave }]);
+  rows.push([{ label: fa.back, callbackData: `${cb.formHome}:${formId}` }]);
   return rows;
 }
 
@@ -221,6 +247,16 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "fieldAdd":
     case "fieldPreview":
     case "fieldBack":
+    case "fieldRequiredValue":
+      return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.myForms), keyboard: formsKeyboard() }];
+    case "formHome":
+    case "formPreview":
+    case "formAddField":
+    case "profileFields":
+    case "profileFieldToggle":
+    case "profileFieldsSave":
+    case "fieldTypeValue":
+    case "fieldRequired":
       return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.myForms), keyboard: formsKeyboard() }];
     case "backToMenu":
       return [homeScreenMessage(cq.chatId, cq.firstName)];

@@ -45,10 +45,17 @@ export const fa = {
   home: "🏠 منوی اصلی",
   createForm: "📝 ساخت فرم جدید",
   myForms: "📋 فرم‌های من",
-  formCreated: (title: string) => `✅ فرم «${title}» به‌صورت پیش‌نویس ذخیره شد.`,
+  formCreated: (title: string) => `✅ فرم «${title}» ساخته شد.`,
   formAskTitle: "عنوان فرم را بنویسید (حداکثر ۸۰ کاراکتر):",
-  formAskDescription: "توضیح کوتاه فرم را بنویسید یا «-» بنویسید:",
-  formFieldsReady: "فرم ساخته شد. اکنون سوال‌ها را از منوی فرم‌ها اضافه کنید.",
+  formFieldsReady: "فرم ساخته شد. اکنون سوال‌ها را از خانه فرم اضافه کنید.",
+  formHome: "خانه فرم",
+  formAddQuestion: "➕ افزودن سوال",
+  formUseProfile: "👤 استفاده از اطلاعات پروفایل من",
+  formPreviewButton: "👁️ پیش‌نمایش",
+  formProfileTitle: "اطلاعات پروفایل را انتخاب کنید",
+  formProfileHint: "می‌توانید چند مورد را هم‌زمان انتخاب کنید. نام و نام خانوادگی همیشه با هم انتخاب یا حذف می‌شوند.",
+  formProfileFullName: "نام و نام خانوادگی",
+  formProfileSave: "✅ ذخیره و ادامه",
   formFieldType: "نوع سوال را انتخاب کنید:",
   formAskLabel: "متن سوال را بنویسید:",
   formAskRequired: "این سوال اجباری است؟",
@@ -141,6 +148,14 @@ export const cb = {
   createForm: "cf",
   myForms: "fm",
   fieldType: "fpt",
+  formHome: "fh",
+  formPreview: "fpv",
+  formAddField: "faq",
+  profileFields: "fpp",
+  profileFieldToggle: "fptg",
+  profileFieldsSave: "fps",
+  fieldTypeValue: "ftv",
+  fieldRequired: "frq",
   fieldAdd: "ffa",
   fieldPreview: "fpv",
   fieldBack: "fb",
@@ -151,11 +166,20 @@ export const cb = {
  * Formats: single-letter tokens, `pf:<fieldKey>`, `pc:<fieldKey>:<value>`.
  */
 export type ParsedCallback =
-  | { kind: "menu" | "find" | "create" | "info" | "editProfile" | "advanced" | "linkAccount" | "recover" | "unlinkAccount" | "deleteData" | "confirmUnlink" | "confirmDelete" | "backToMenu" | "confirmYes" | "recoverBack" | "createForm" | "myForms" | "fieldType" | "fieldAdd" | "fieldPreview" | "fieldBack" }
+  | { kind: "menu" | "find" | "create" | "info" | "editProfile" | "advanced" | "linkAccount" | "recover" | "unlinkAccount" | "deleteData" | "confirmUnlink" | "confirmDelete" | "backToMenu" | "confirmYes" | "recoverBack" | "createForm" | "myForms" | "fieldType" | "fieldAdd" | "fieldPreview" | "fieldBack" | "fieldRequiredValue" | "profileFieldsSave" }
+  | { kind: "formHome"; formId: string }
+  | { kind: "formPreview"; formId: string }
+  | { kind: "formAddField"; formId: string }
+  | { kind: "profileFields"; formId: string }
+  | { kind: "profileFieldToggle"; key: string }
+  | { kind: "fieldTypeValue"; value: string }
+  | { kind: "fieldRequired"; required: boolean }
   | { kind: "ticketResolve"; decision: "approve" | "reject"; ticketId: string }
   | { kind: "profileField"; key: string }
   | { kind: "profileChoice"; key: string; value: string }
   | { kind: "unknown" };
+
+const UUID_RE = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
 export function parseCallback(data: string): ParsedCallback {
   const pf = data.match(/^pf:([a-z_]+)$/);
@@ -166,11 +190,26 @@ export function parseCallback(data: string): ParsedCallback {
   if (ra) return { kind: "ticketResolve", decision: "approve", ticketId: ra[1]! };
   const rr = data.match(/^rr:([0-9a-f-]{36})$/);
   if (rr) return { kind: "ticketResolve", decision: "reject", ticketId: rr[1]! };
-  const ft = data.match(/^ft:(.+)$/);
-  if (ft) return { kind: "fieldType" };
+  const formHome = data.match(new RegExp(`^>${cb.formHome}:(${UUID_RE})$`));
+  if (formHome) return { kind: "formHome", formId: formHome[1]! };
+  const formPreview = data.match(new RegExp(`^(?:${cb.formPreview}|fprev):(${UUID_RE})$`));
+  if (formPreview) return { kind: "formPreview", formId: formPreview[1]! };
+  const formAddField = data.match(new RegExp(`^${cb.formAddField}:(${UUID_RE})$`));
+  if (formAddField) return { kind: "formAddField", formId: formAddField[1]! };
+  const profileFields = data.match(new RegExp(`^${cb.profileFields}:(${UUID_RE})$`));
+  if (profileFields) return { kind: "profileFields", formId: profileFields[1]! };
+  const fieldType = data.match(/^ft:([a-z_]+)$/);
+  if (fieldType) return { kind: "fieldType" };
+  const fieldTypeValue = data.match(/^ftv:([a-z_]+)$/);
+  if (fieldTypeValue) return { kind: "fieldTypeValue", value: fieldTypeValue[1]! };
+  const fieldRequired = data.match(/^frq:([01])$/);
+  if (fieldRequired) return { kind: "fieldRequired", required: fieldRequired[1] === "1" };
+  const profileFieldToggle = data.match(/^fptg:([a-z_]+)$/);
+  if (profileFieldToggle) return { kind: "profileFieldToggle", key: profileFieldToggle[1]! };
   if (data === cb.createForm) return { kind: "createForm" };
   if (data === cb.myForms) return { kind: "myForms" };
   if (data === cb.fieldType) return { kind: "fieldType" };
+  if (data === cb.profileFieldsSave) return { kind: "profileFieldsSave" };
   if (data === cb.fieldAdd) return { kind: "fieldAdd" };
   if (data === cb.fieldPreview) return { kind: "fieldPreview" };
   if (data === cb.fieldBack) return { kind: "fieldBack" };
