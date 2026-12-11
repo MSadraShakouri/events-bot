@@ -112,6 +112,8 @@ export function eventHomeKeyboard(eventId: string, opts: { published?: boolean; 
   rows.push(opts.published
     ? [{ label: fa.eventUnpublish, callbackData: `${cb.eventUnpublish}:${eventId}` }]
     : [{ label: fa.eventPublish, callbackData: `${cb.eventPublish}:${eventId}` }]);
+  // Reschedule (§8.4): any operator moves the date and notifies participants.
+  rows.push([{ label: fa.eventReschedule, callbackData: `${cb.resched}:${eventId}` }]);
   // Cancel is creator-only (§8.4, §16.6) — co-organizers never see it.
   if (opts.isCreator !== false) {
     rows.push([{ label: fa.eventCancel, callbackData: `${cb.eventCancel}:${eventId}`, style: "danger" }]);

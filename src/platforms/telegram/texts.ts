@@ -120,6 +120,7 @@ export const fa = {
   eventEditDesc: "توضیحات",
   eventEditLocation: "مکان",
   eventEditStart: "تاریخ شروع",
+  eventReschedule: "🗓️ جابه‌جایی زمان",
   eventEditEnd: "تاریخ پایان",
   eventEditDates: "تاریخ‌ها",
   eventEditRegStart: "ثبت‌نام از",
