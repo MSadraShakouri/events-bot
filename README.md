@@ -70,7 +70,7 @@ npm run typecheck && npm test
 | 0 ✅ | Skeleton: webhook, dedup, /start, menu, D1 identity/profile |
 | 1 | Telegram account linking/recovery + 14-field profile editing (§3) |
 | 2 | Form builder + form versions (§5) |
-| 3 | Events, tags, discovery, organizations & publication approval (§6, §16) |
+| 3 | Events, tags, discovery, organizations & publication approval (§6, §16) — **foundation done** (migration 0006, `src/core/events.ts` + `src/db/events.ts`, 10 tests; event/tag/org UI is the next commit) |
 | 4 | Registration workflow, capacity/waitlist, payments/refunds (§7–§10) |
 | 5 | Messaging/reminders/announcements, exports, feedback (§12, §14, §17) |
 | — | Bale adapter (§20 open question) |
