@@ -4,6 +4,10 @@
  * all other form answers stay attached to their application.
  */
 
+import { expandYear, isJalaliLeap, jalaliMonthDays, JALALI_MONTH_NAMES, toLatinDigits, toPersianDigits } from "./jalali";
+
+export { expandYear, isJalaliLeap, jalaliMonthDays, JALALI_MONTH_NAMES, toLatinDigits, toPersianDigits };
+
 export interface ChoiceOption {
   value: string;
   labelFa: string;
@@ -26,24 +30,6 @@ const nonEmpty = (label: string) => (input: string) =>
   input.length === 0 ? `${label} نمی‌تواند خالی باشد.` : input.length > 100 ? `${label} خیلی طولانی است (حداکثر ۱۰۰ کاراکتر).` : null;
 
 /**
- * Digit normalization: Persian (۰-۹) + Arabic (٠-٩) → Latin (0-9).
- * Applied to every numeric input before validation/storage (spec §5).
- */
-export function toLatinDigits(s: string): string {
-  return s.replace(/[۰-۹٠-٩]/g, (ch) => {
-    const code = ch.charCodeAt(0);
-    if (code >= 0x06f0 && code <= 0x06f9) return String(code - 0x06f0);
-    if (code >= 0x0660 && code <= 0x0669) return String(code - 0x0660);
-    return ch;
-  });
-}
-
-/** Latin → Persian digits for display (normal numbers only). */
-export function toPersianDigits(s: string): string {
-  return s.replace(/[0-9]/g, (ch) => String.fromCharCode(0x06f0 + (ch.charCodeAt(0) - 0x30)));
-}
-
-/**
  * Name normalization: Arabic letterforms ي/ك → Persian ی/ک.
  * ئ (U+0626), ة and ZWNJ (‌) are kept untouched — only ي/ك (and ؤ/إ/أ) map.
  */
@@ -59,13 +45,6 @@ export function normalizeName(s: string): string {
     .trim();
 }
 
-/** Resolve 2-/3-digit year prefixes: 99 -> 1399, 399 -> 1399, 04 -> 1404. */
-export function expandYear(digits: string): string {
-  if (digits.length === 2) return (Number(digits) <= 50 ? "14" : "13") + digits;
-  if (digits.length === 3) return "1" + digits;
-  return digits;
-}
-
 /**
  * Phone canonicalization: any accepted form
  * (0912…, 912…, +98912…, 0098912…, Persian digits)
@@ -79,23 +58,6 @@ export function canonicalPhone(raw: string): string | null {
   else if (s.startsWith("98") && s.length >= 12) s = s.slice(2);
   if (s.startsWith("0")) s = s.slice(1);
   return /^9\d{9}$/.test(s) ? s : null;
-}
-
-export const JALALI_MONTH_NAMES = [
-  "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
-  "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
-] as const;
-
-/** Leap year in the Persian calendar (33-year cycle). */
-export function isJalaliLeap(year: number): boolean {
-  return ((year % 33) + 1) % 33 < 8;
-}
-
-export function jalaliMonthDays(year: number, month: number): number {
-  if (month >= 1 && month <= 6) return 31;
-  if (month >= 7 && month <= 11) return 30;
-  if (month === 12) return isJalaliLeap(year) ? 30 : 29;
-  return 0;
 }
 
 export interface ParsedBirthday {

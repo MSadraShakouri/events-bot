@@ -195,6 +195,18 @@ describe("event validation (PLAN §6)", () => {
     expect(isoToJalali("2026-12-15T10:00:00.000Z")).toEqual({ year: 1405, month: 9, day: 25 });
     expect(jalaliToIso("not a date")).toBeNull();
   });
+  it("jalaliToIso accepts forgiving input: short year, spaces, single digits", () => {
+    // The exact user-reported case: ۴۰۵ ۹ ۲۶ ۷:۴۵
+    expect(jalaliToIso("۴۰۵ ۹ ۲۶ ۷:۴۵")).toBe("2026-12-16T07:45:00.000Z");
+    expect(jalaliToIso("1405-9-26 7:5")).toBe("2026-12-16T07:05:00.000Z");
+    expect(jalaliToIso("05/9/26")).toBe("2026-12-16T10:00:00.000Z"); // 2-digit year -> 1405, default 10:00
+    expect(jalaliToIso("405.9.26 19:05")).toBe("2026-12-16T19:05:00.000Z");
+    expect(jalaliToIso("1405/13/01")).toBeNull();
+    expect(jalaliToIso("1405/12/30")).toBeNull(); // 1405 is not a leap year
+    expect(jalaliToIso("2026/09/26")).toBeNull(); // Gregorian year is out of Jalali range
+    expect(jalaliToIso("1405/09/26 24:00")).toBeNull();
+    expect(jalaliToIso("1405/09/26 10:60")).toBeNull();
+  });
   it("normalizes Persian tag slugs", () => {
     expect(normalizeTagSlug("  ورزش ")).toBe("ورزش");
     expect(normalizeTagSlug("")).toBeNull();

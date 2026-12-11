@@ -168,47 +168,8 @@ export function searchAndRank<T extends EventRecord>(
   return out.sort((a, b) => b.matchedTagCount - a.matchedTagCount || startKey(a.startsAt) - startKey(b.startsAt));
 }
 
-// --- Jalali dates for events (anchor: 1403-01-01 = 2024-03-20 UTC) ---
-function isLeap(jy: number): boolean {
-  return ((jy % 33) + 1) % 33 < 8;
-}
-function monthDays(jy: number, jm: number): number {
-  if (jm <= 6) return 31;
-  if (jm <= 11) return 30;
-  return isLeap(jy) ? 30 : 29;
-}
-/** Jalali YYYY/MM/DD (+ optional HH:mm) → ISO Gregorian, or null. */
-export function jalaliToIso(raw: string): string | null {
-  const s = raw.replace(/[۰-۹٠-٩]/g, (ch) => {
-    const c = ch.charCodeAt(0);
-    return String(c >= 0x06f0 && c <= 0x06f9 ? c - 0x06f0 : c - 0x0660);
-  }).trim();
-  const m = s.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?$/);
-  if (!m) return null;
-  const [, ys, mos, ds, hs, mis] = m;
-  const jy = Number(ys), jm = Number(mos), jd = Number(ds);
-  const hh = hs ? Number(hs) : 10, mi = mis ? Number(mis) : 0;
-  if (jm < 1 || jm > 12 || jd < 1 || jd > monthDays(jy, jm) || hh > 23 || mi > 59) return null;
-  let days = 0;
-  if (jy >= 1403) { for (let y = 1403; y < jy; y++) days += isLeap(y) ? 366 : 365; }
-  else { for (let y = jy; y < 1403; y++) days -= isLeap(y) ? 366 : 365; }
-  for (let mm = 1; mm < jm; mm++) days += monthDays(jy, mm);
-  days += jd - 1;
-  return new Date(Date.UTC(2024, 2, 20, hh, mi) + days * 86400000).toISOString();
-}
-/** ISO Gregorian → Jalali display { display, year, month, day }. */
-export function isoToJalali(iso: string): { year: number; month: number; day: number } | null {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return null;
-  const anchor = Date.UTC(2024, 2, 20);
-  let days = Math.floor((t - anchor) / 86400000);
-  let jy = 1403;
-  if (days >= 0) { while (days >= (isLeap(jy) ? 366 : 365)) { days -= isLeap(jy) ? 366 : 365; jy++; } }
-  else { while (days < 0) { jy--; days += isLeap(jy) ? 366 : 365; } }
-  let jm = 1;
-  while (days >= monthDays(jy, jm)) { days -= monthDays(jy, jm); jm++; }
-  return { year: jy, month: jm, day: days + 1 };
-}
+// Jalali conversion lives in ./jalali (single source of truth, shared with profileFields).
+export { jalaliToIso, isoToJalali, parseJalaliDateTime } from "./jalali";
 
 /** Decide whether a role may approve publication for an organization (§16.1). */
 export function canDecidePublication(role: OrgRole | null | undefined): boolean {

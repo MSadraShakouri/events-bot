@@ -441,7 +441,7 @@ async function advanceFormBuilder(
   const context = flow.context;
   if (flow.step === "await_title") {
     if (text.length < 2 || text.length > 80) {
-      await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فرم باید بین ۲ تا ۸۰ کاراکتر باشد." });
+      await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فرم باید بین ۲ تا ۸۰ کاراکتر باشد.", keyboard: [[{ label: fa.back, callbackData: typeof context.eventId === "string" ? `${cb.eventForms}:${context.eventId}` : cb.myEvents }]] });
       return true;
     }
     const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
@@ -476,7 +476,7 @@ async function advanceFormBuilder(
 
   if (flow.step === "await_event_title") {
     if (text.length < 2 || text.length > 120) {
-      await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فعالیت باید بین ۲ تا ۱۲۰ کاراکتر باشد." });
+      await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فعالیت باید بین ۲ تا ۱۲۰ کاراکتر باشد.", keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] });
       return true;
     }
     // Creation asks only the title. Organizations are optional here and
@@ -490,7 +490,7 @@ async function advanceFormBuilder(
       organizationIds: [],
       tags: [],
     }).catch(async (err) => {
-      await client.sendMessage({ chatId: incoming.chatId, text: err instanceof Error ? err.message : String(err) });
+      await client.sendMessage({ chatId: incoming.chatId, text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] });
       return null;
     });
     if (!created) return true;
@@ -502,11 +502,11 @@ async function advanceFormBuilder(
 
   if (flow.step === "await_org_name") {
     if (text.length < 1 || text.length > 120) {
-      await client.sendMessage({ chatId: incoming.chatId, text: "نام سازمان باید بین ۱ تا ۱۲۰ کاراکتر باشد." });
+      await client.sendMessage({ chatId: incoming.chatId, text: "نام سازمان باید بین ۱ تا ۱۲۰ کاراکتر باشد.", keyboard: [[{ label: fa.back, callbackData: typeof context.returnToEventId === "string" ? `${cb.eventOrgs}:${context.returnToEventId}` : cb.myOrgs }]] });
       return true;
     }
     const org = await createOrganization(env.DB, text).catch(async (err) => {
-      await client.sendMessage({ chatId: incoming.chatId, text: err instanceof Error ? err.message : String(err) });
+      await client.sendMessage({ chatId: incoming.chatId, text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: typeof context.returnToEventId === "string" ? `${cb.eventOrgs}:${context.returnToEventId}` : cb.myOrgs }]] });
       return null;
     });
     if (!org) return true;
@@ -537,7 +537,7 @@ async function advanceFormBuilder(
     if (!event || event.creatorUserId !== userId) return false;
     const patch: Parameters<typeof updateEvent>[2] = {};
     if (which === "title") {
-      if (text.length < 2 || text.length > 120) { await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فعالیت باید بین ۲ تا ۱۲۰ کاراکتر باشد." }); return true; }
+      if (text.length < 2 || text.length > 120) { await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فعالیت باید بین ۲ تا ۱۲۰ کاراکتر باشد.", keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] }); return true; }
       patch.title = text;
     } else if (which === "description") {
       patch.description = text.slice(0, 2000);
@@ -545,23 +545,23 @@ async function advanceFormBuilder(
       patch.location = text.slice(0, 200);
     } else if (which === "starts_at" || which === "ends_at") {
       const iso = jalaliToIso(text);
-      if (!iso) { await client.sendMessage({ chatId: incoming.chatId, text: "تاریخ شمسی معتبر بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰)." }); return true; }
+      if (!iso) { await client.sendMessage({ chatId: incoming.chatId, text: "تاریخ شمسی معتبر بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰ یا ۴۰۵ ۹ ۲۶ ۷:۴۵).", keyboard: [[{ label: fa.back, callbackData: `${cb.eventEdit}:dates:${eventId}` }]] }); return true; }
       patch[which === "starts_at" ? "startsAt" : "endsAt"] = iso;
     } else if (which === "capacity") {
       const digits = text.replace(/[۰-۹٠-٩]/g, (ch) => String(ch.charCodeAt(0) - (ch.charCodeAt(0) >= 0x06f0 ? 0x06f0 : 0x0660)));
       if (text === "نامحدود") { patch.capacityMode = "unlimited"; patch.capacity = null; }
       else if (/^\d+$/.test(digits) && Number(digits) > 0) { patch.capacityMode = "fixed"; patch.capacity = Number(digits); }
-      else { await client.sendMessage({ chatId: incoming.chatId, text: fa.eventAskCapacity }); return true; }
+      else { await client.sendMessage({ chatId: incoming.chatId, text: fa.eventAskCapacity, keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] }); return true; }
     } else if (which === "tags") {
       patch.tags = text.split(/[,،]/).map((t) => t.trim()).filter(Boolean).slice(0, 10);
     } else if (which === "support") {
-      if (!/^@[A-Za-z0-9_]{5,32}$/.test(text)) { await client.sendMessage({ chatId: incoming.chatId, text: "آیدی باید به شکل @username باشد." }); return true; }
+      if (!/^@[A-Za-z0-9_](5, 32)$/.test(text)) { await client.sendMessage({ chatId: incoming.chatId, text: "آیدی باید به شکل @username باشد.", keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] }); return true; }
       patch.supportContact = text;
     } else {
       return false;
     }
     await updateEvent(env.DB, eventId, patch, userId).catch(async (err) => {
-      await client.sendMessage({ chatId: incoming.chatId, text: err instanceof Error ? err.message : String(err) });
+      await client.sendMessage({ chatId: incoming.chatId, text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]] });
     });
     await clearFlow(env.DB, userId, incoming.platform);
     const home = await eventHomePanel(env, incoming.chatId, userId, eventId);
@@ -575,19 +575,19 @@ async function advanceFormBuilder(
     if (!formId) return false;
     if (which === "title") {
       if (text.length < 2 || text.length > 80) {
-        await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فرم باید بین ۲ تا ۸۰ کاراکتر باشد." });
+        await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فرم باید بین ۲ تا ۸۰ کاراکتر باشد.", keyboard: [[{ label: fa.back, callbackData: `${cb.formHome}:${formId}` }]] });
         return true;
       }
       await updateFormMeta(env.DB, formId, { title: text });
     } else if (which === "intro") {
       if (text.length > 1000) {
-        await client.sendMessage({ chatId: incoming.chatId, text: "مقدمه حداکثر ۱۰۰۰ کاراکتر می‌تواند باشد." });
+        await client.sendMessage({ chatId: incoming.chatId, text: "مقدمه حداکثر ۱۰۰۰ کاراکتر می‌تواند باشد.", keyboard: [[{ label: fa.back, callbackData: `${cb.formHome}:${formId}` }]] });
         return true;
       }
       await updateFormMeta(env.DB, formId, { description: text });
     } else {
       if (text.length > 1000) {
-        await client.sendMessage({ chatId: incoming.chatId, text: "متن پایان حداکثر ۱۰۰۰ کاراکتر می‌تواند باشد." });
+        await client.sendMessage({ chatId: incoming.chatId, text: "متن پایان حداکثر ۱۰۰۰ کاراکتر می‌تواند باشد.", keyboard: [[{ label: fa.back, callbackData: `${cb.formHome}:${formId}` }]] });
         return true;
       }
       await updateFormMeta(env.DB, formId, { outro: text });
@@ -608,7 +608,7 @@ async function advanceFormBuilder(
     const existingFields = Array.isArray(context.existingFields) ? (context.existingFields as FormFieldDefinition[]) : [];
     if (!fieldType) return false;
     if (text.length < 1 || text.length > 200) {
-      await client.sendMessage({ chatId: incoming.chatId, text: "متن سوال باید بین ۱ تا ۲۰۰ کاراکتر باشد." });
+      await client.sendMessage({ chatId: incoming.chatId, text: "متن سوال باید بین ۱ تا ۲۰۰ کاراکتر باشد.", keyboard: [[{ label: fa.back, callbackData: typeof context.formId === "string" ? `${cb.formHome}:${context.formId}` : cb.myEvents }]] });
       return true;
     }
     await saveFlow(env.DB, userId, incoming.platform, {
@@ -628,7 +628,7 @@ async function advanceFormBuilder(
     const draftFields = Array.isArray(context.draftFields) ? (context.draftFields as FormFieldDefinition[]) : [];
     const options = text.split(/[,،]/).map((item) => item.trim()).filter(Boolean);
     if (options.length < 2) {
-      await client.sendMessage({ chatId: incoming.chatId, text: fa.formAskOptions });
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.formAskOptions, keyboard: [[{ label: fa.back, callbackData: typeof context.formId === "string" ? `${cb.formHome}:${context.formId}` : cb.myEvents }]] });
       return true;
     }
     const formId = typeof context.formId === "string" ? context.formId : undefined;
@@ -698,7 +698,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       await client.sendMessage({
         chatId: incoming.chatId,
         text: res.ok ? fa.linked : res.error === "same_platform" ? fa.linkSamePlatform : res.error === "already_linked" ? fa.alreadyLinked : fa.linkInvalid,
-        keyboard: res.ok || res.error === "already_linked" ? mainMenuKeyboard() : undefined,
+        keyboard: mainMenuKeyboard(),
       });
       return;
     }
@@ -719,7 +719,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       if (flow.step === "await_old" && !text.startsWith("/")) {
         const oldId = text.replace(/^@/, "").trim();
         if (!/^\d{3,}$/.test(oldId) && !/^[a-zA-Z0-9_]{3,32}$/.test(oldId)) {
-          await client.sendMessage({ chatId: incoming.chatId, text: fa.recoverAskOld });
+          await client.sendMessage({ chatId: incoming.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.back, callbackData: cb.advanced }]] });
           return;
         }
         await saveFlow(env.DB, userId, platform, { flow: FLOW_RECOVERY, step: "await_reason", context: { old: oldId } });
@@ -756,7 +756,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         if (field.key === "entry_year") {
           const digits = toLatinDigits(value).replace(/[^0-9]/g, "");
           const err = field.validate?.(value) ?? null;
-          if (err) { await client.sendMessage({ chatId: incoming.chatId, text: err }); return; }
+          if (err) { await client.sendMessage({ chatId: incoming.chatId, text: err, keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]] }); return; }
           if (digits.length === 4) {
             const stored = field.normalize ? field.normalize(value) : value;
             await updateProfileField(env.DB, userId, field.key, stored);
@@ -778,7 +778,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         if (field.key === "date_of_birth") {
           const parsed = parseBirthday(value);
           if (typeof parsed === "string") {
-            await client.sendMessage({ chatId: incoming.chatId, text: parsed });
+            await client.sendMessage({ chatId: incoming.chatId, text: parsed, keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]] });
             return;
           }
           const stored = field.normalize ? field.normalize(value) : value;
@@ -794,7 +794,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         }
         const err = field.validate?.(value) ?? null;
         if (err) {
-          await client.sendMessage({ chatId: incoming.chatId, text: err });
+          await client.sendMessage({ chatId: incoming.chatId, text: err, keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]] });
           return; // stay in the wizard so the user can retry
         }
         const stored = field.normalize ? field.normalize(value) : value;
@@ -1097,11 +1097,10 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     if (parsed.kind === "eventUnpublish") {
       const event = await getEventWithAssociations(env.DB, parsed.eventId);
       if (event && event.creatorUserId === userId) {
-        await unpublishEvent(env.DB, parsed.eventId, userId).catch(async (err) => {
-          await editOrSend(client, chatId, messageId, { text: err instanceof Error ? err.message : String(err) });
-        });
+        let failed: string | null = null;
+        await unpublishEvent(env.DB, parsed.eventId, userId).catch((err) => { failed = err instanceof Error ? err.message : String(err); });
         const panel = await eventHomePanel(env, chatId, userId, parsed.eventId);
-        if (panel) await editOrSend(client, chatId, messageId, { text: fa.eventUnpublished, keyboard: panel.keyboard });
+        if (panel) await editOrSend(client, chatId, messageId, { text: failed ?? fa.eventUnpublished, keyboard: panel.keyboard });
       }
       await answer();
       return;
