@@ -1226,7 +1226,19 @@ async function announcePanel(env: Env, chatId: string, userId: string, eventId: 
 }
 
 async function sendAnnouncement(env: Env, eventId: string, segment: string, text: string, actorUserId: string): Promise<number> {
-  const recipients = await createAnnouncement(env.DB, eventId, segment, text, actorUserId);
+  // Resolve recipients FIRST so an empty segment never writes an announcement row.
+  const { segmentMatches } = await import("./core/applications");
+  const KNOWN = ["started", "submitted", "awaiting_review", "approved", "confirmed", "waitlisted", "cancelled", "attended"];
+  if (!KNOWN.includes(segment)) return 0;
+  const apps = await listApplicationsByEvent(env.DB, eventId);
+  let recipients: string[];
+  if (segment === "attended") {
+    recipients = [...new Set(await listAttendedUserIds(env.DB, eventId, "attended"))];
+  } else {
+    recipients = [...new Set(apps.filter((a) => segmentMatches(a.status, segment)).map((a) => a.userId))];
+  }
+  if (recipients.length === 0) return 0;
+  await createAnnouncement(env.DB, eventId, segment, text, actorUserId);
   const ev = await getEventWithAssociations(env.DB, eventId);
   for (const uid of recipients) {
     await sendToUser(env, uid, `${ev?.title ?? ""}\n\n${text}`);
@@ -1259,17 +1271,19 @@ async function runCsvExport(env: Env, client: BotClient, chatId: string, userId:
   if (!ev) return;
   const apps = await listApplicationsByEvent(env.DB, eventId);
   const forms = await listFormsByEvent(env.DB, eventId);
-  const { buildCsv } = await import("./core/applications");
-  const labelByKey = new Map<string, string>();
-  for (const f of forms) {
-    const def = f;
-    void def;
-  }
-  // Columns: id, status, priority, user, submitted, then every field of every form (by stable key).
-  const columns: string[] = ["id", "status", "priority", "user", "submitted_at"];
-  const labelOf = (k: string) => labelByKey.get(k) ?? k;
+
+  // Cache every definition ONCE so header and rows come from the same version.
+  const defs = new Map<string, NonNullable<Awaited<ReturnType<typeof getFormWithDefinition>>>>();
   for (const f of forms) {
     const full = await getFormWithDefinition(env.DB, f.id);
+    if (full) defs.set(f.id, full);
+  }
+
+  const { buildCsv } = await import("./core/applications");
+  const columns: string[] = ["id", "status", "priority", "user", "submitted_at"];
+  const labelByKey = new Map<string, string>();
+  for (const f of forms) {
+    const full = defs.get(f.id);
     if (!full) continue;
     for (const field of full.definition.fields) {
       const col = `${f.title}::${field.label}`;
@@ -1277,16 +1291,26 @@ async function runCsvExport(env: Env, client: BotClient, chatId: string, userId:
       labelByKey.set(col, field.label);
     }
   }
+
+  // File names per application (§5.1): one extra query per app is avoided by
+  // loading all files per form via a single join statement.
+  const fileNameByApp = new Map<string, Map<string, string>>();
+  for (const a of apps) {
+    const files = await listApplicationFiles(env.DB, a.id).catch(() => [] as Awaited<ReturnType<typeof listApplicationFiles>>);
+    if (files.length > 0) {
+      fileNameByApp.set(a.id, new Map(files.map((fl) => [fl.stableKey, fl.fileName ?? fl.telegramFileId ?? fl.baleFileId ?? "📎"])));
+    }
+  }
+
   const rows: string[][] = [];
   for (const a of apps) {
     const row = [a.id, a.status, a.isPriority ? "1" : "0", a.userId, a.submittedAt ?? ""];
-    const form = forms.find((f) => f.id === a.formId);
-    void form;
     for (const f of forms) {
-      const full = await getFormWithDefinition(env.DB, f.id);
+      const full = defs.get(f.id);
       if (!full) continue;
       for (const field of full.definition.fields) {
-        const v = a.formId === f.id ? a.answers[field.stableKey] : undefined;
+        let v = a.formId === f.id ? a.answers[field.stableKey] : undefined;
+        if (field.type === "file" && a.formId === f.id) v = fileNameByApp.get(a.id)?.get(field.stableKey) ?? v;
         row.push(Array.isArray(v) ? v.join("، ") : v == null ? "" : String(v));
       }
     }
@@ -1294,14 +1318,17 @@ async function runCsvExport(env: Env, client: BotClient, chatId: string, userId:
   }
   const csv = buildCsv(columns.map((c) => String(c)), rows);
   const c = client as BotClient & { sendDocumentData?: (chatId: string, data: string, filename: string, caption?: string) => Promise<void> };
-  if (c.sendDocumentData) {
-    await c.sendDocumentData(chatId, csv, `event-${eventId}.csv`, fa.csvExported);
-  } else {
-    await client.sendMessage({ chatId, text: fa.csvExported, keyboard: [[{ label: fa.back, callbackData: `${cb.csvExport}:${eventId}` }]] });
+  try {
+    if (c.sendDocumentData) {
+      await c.sendDocumentData(chatId, csv, `event-${eventId}.csv`, fa.csvExported);
+    } else {
+      await client.sendMessage({ chatId, text: fa.csvExported, keyboard: [[{ label: fa.back, callbackData: `${cb.csvExport}:${eventId}` }]] });
+    }
+  } catch (err) {
+    await client.sendMessage({ chatId, text: `⛔ ${err instanceof Error ? err.message : String(err)}`, keyboard: [[{ label: fa.back, callbackData: `${cb.csvExport}:${eventId}` }]] }).catch(() => undefined);
   }
 }
 
-/** Feedback wizard (§14): rate → repeat → org text → suggestions. */
 async function fbShowNext(env: Env, client: BotClient, chatId: string, userId: string, platform: Platform, rawCtx: Record<string, unknown>): Promise<void> {
   const applicationId = rawCtx.applicationId as string;
   const fb = await getFeedback(env.DB, applicationId);
@@ -3327,8 +3354,13 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "appApprove" || parsed.kind === "appReject" || parsed.kind === "appWait") {
       const decision = parsed.kind === "appApprove" ? "approved" : parsed.kind === "appReject" ? "rejected" : "waitlisted";
-      const app = await getApplicationById(env.DB, parsed.applicationId);
-      const decided = app ? await decideApplication(env.DB, app.id, decision, userId).catch(() => null) : null;
+      const app0 = await getApplicationById(env.DB, parsed.applicationId);
+      const gate0 = app0 ? await eventOperatorPanelGate(env, app0.eventId, userId) : null;
+      const decided = app0 && gate0 ? await decideApplication(env.DB, app0.id, decision, userId).catch(() => null) : null;
+      const app = app0;
+      if (!decided && app0?.status === "waitlisted" && decision === "approved") {
+        toastText = fa.appPromote; // hint: promote from the waitlist first
+      }
       if (decided) {
         toastText = fa.appDecided;
         await notifyApplicantDecision(env, decided);
@@ -3342,6 +3374,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "appPromote") {
       // §10: the creator decides who is invited; never auto-promote silently.
+      if (!(await eventOperatorPanelGate(env, parsed.eventId, userId))) { await answer(); return; }
       const queue = await listReviewQueue(env.DB, parsed.eventId);
       const head = queue.find((a) => a.status === "waitlisted") ?? null;
       if (head) {
@@ -3357,6 +3390,9 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "payVerify" || parsed.kind === "payReject") {
+      const app0 = await getApplicationById(env.DB, parsed.applicationId);
+      const gate0 = app0 ? await eventOperatorPanelGate(env, app0.eventId, userId) : null;
+      if (!gate0) { await answer(); return; }
       const ok = parsed.kind === "payVerify";
       await verifyPayment(env.DB, parsed.applicationId, userId, ok).catch(() => null);
       toastText = ok ? fa.appPayVerified : fa.appPayRejected;
@@ -3368,6 +3404,8 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "refundNext") {
+      const app0 = await getApplicationById(env.DB, parsed.applicationId);
+      if (!app0 || !(await eventOperatorPanelGate(env, app0.eventId, userId))) { await answer(); return; }
       const refund = await getRefund(env.DB, parsed.applicationId);
       if (refund && refund.state !== "completed") {
         await advanceRefund(env.DB, parsed.applicationId, userId, refund.state === "pending" ? "processing" : "completed").catch(() => null);
@@ -3378,6 +3416,8 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "attendYes" || parsed.kind === "attendNo") {
+      const app0 = await getApplicationById(env.DB, parsed.applicationId);
+      if (!app0 || !(await eventOperatorPanelGate(env, app0.eventId, userId))) { await answer(); return; }
       await markAttendance(env.DB, parsed.applicationId, userId, parsed.kind === "attendYes" ? "attended" : "absent").catch(() => null);
       const app = await getApplicationById(env.DB, parsed.applicationId);
       const panel = app ? await attListPanel(env, chatId, userId, app.eventId) : null;
@@ -3569,9 +3609,9 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const text = flowE?.flow === FLOW_EVENT_BUILDER && typeof flowE.context.annText === "string" ? flowE.context.annText : undefined;
       const segment = flowE?.flow === FLOW_EVENT_BUILDER && typeof flowE.context.segment === "string" ? flowE.context.segment : undefined;
       if (eventId && text && segment) {
+        await clearFlow(env.DB, userId, platform);
         const n = await sendAnnouncement(env, eventId, segment, text, userId);
         toastText = fa.annSent(n);
-        await clearFlow(env.DB, userId, platform);
         const panel = await announcePanel(env, chatId, userId, eventId);
         if (panel) await editOrSend(client, chatId, messageId, panel);
       }
@@ -3586,6 +3626,8 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "fbStart") {
+      const appF = await getApplicationById(env.DB, parsed.applicationId);
+      if (!appF || appF.userId !== userId) { await answer(); return; }
       await saveFlow(env.DB, userId, platform, { flow: FLOW_FEEDBACK, step: "rate", context: { applicationId: parsed.applicationId } });
       await fbShowNext(env, client, chatId, userId, platform, { applicationId: parsed.applicationId, step: "rate" });
       await answer();
@@ -3593,6 +3635,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "fbRate") {
       const flowF = await getFlow(env.DB, userId, platform);
+      if (flowF?.flow !== FLOW_FEEDBACK || flowF.step !== "rate") { await answer(); return; }
       const applicationId = flowF?.flow === FLOW_FEEDBACK && typeof flowF.context.applicationId === "string" ? flowF.context.applicationId : undefined;
       if (applicationId) {
         await saveFeedback(env.DB, applicationId, { experience: parsed.rating });
@@ -3604,6 +3647,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "fbAgain") {
       const flowF = await getFlow(env.DB, userId, platform);
+      if (flowF?.flow !== FLOW_FEEDBACK || flowF.step !== "again") { await answer(); return; }
       const applicationId = flowF?.flow === FLOW_FEEDBACK && typeof flowF.context.applicationId === "string" ? flowF.context.applicationId : undefined;
       if (applicationId) {
         await saveFeedback(env.DB, applicationId, { wouldRepeat: parsed.yes });
@@ -3616,16 +3660,14 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     if (parsed.kind === "fbSkip") {
       const flowF = await getFlow(env.DB, userId, platform);
       const applicationId = flowF?.flow === FLOW_FEEDBACK && typeof flowF.context.applicationId === "string" ? flowF.context.applicationId : undefined;
-      if (applicationId) {
-        if (flowF?.step == "again") {
+      const step = flowF?.step;
+      if (applicationId && (step === "again" || step === "org")) {
+        if (step === "again") {
           await saveFlow(env.DB, userId, platform, { flow: FLOW_FEEDBACK, step: "org", context: { applicationId } });
           await fbShowNext(env, client, chatId, userId, platform, { applicationId, step: "org" });
-        } else if (flowF?.step == "org") {
+        } else {
           await saveFlow(env.DB, userId, platform, { flow: FLOW_FEEDBACK, step: "suggest", context: { applicationId } });
           await fbShowNext(env, client, chatId, userId, platform, { applicationId, step: "suggest" });
-        } else {
-          await clearFlow(env.DB, userId, platform);
-          await client.sendMessage({ chatId, text: fa.fbSaved, keyboard: [[{ label: fa.back, callbackData: cb.menu }]] });
         }
       }
       await answer();

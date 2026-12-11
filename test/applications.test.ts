@@ -133,7 +133,14 @@ class FakeStatement {
   async run() {
     const sql = this.normalized();
     const a = this.args;
-    if (sql.startsWith("INSERT INTO applications")) {
+    if (sql.startsWith("INSERT OR IGNORE INTO applications")) {
+    if (!this.db.apps.some((x) => x.event_id === this.args[1] && x.user_id === this.args[4])) {
+      const [id, eventId, formId, formVersionId, userId, , , lastActivity, created, updated] = this.args as string[];
+      this.db.apps.push({ id, event_id: eventId, form_id: formId, form_version_id: formVersionId, user_id: userId, status: "in_progress", is_priority: 0, meeting_sessions_json: null, answers_json: "{}", submitted_at: null, decided_at: null, decided_by_user_id: null, decision_note: null, last_activity_at: lastActivity, created_at: created, updated_at: updated });
+    }
+    return { meta: { changes: 1 } };
+  }
+  if (sql.startsWith("INSERT INTO applications")) {
       const [id, eventId, formId, formVersionId, userId, , , lastActivity, created, updated] = a as string[];
       this.db.apps.push({
         id, event_id: eventId, form_id: formId, form_version_id: formVersionId, user_id: userId,

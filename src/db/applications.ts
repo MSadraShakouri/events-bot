@@ -123,15 +123,20 @@ export async function getOrCreateDraft(
   const existing = await getApplication(db, eventId, userId);
   if (existing) {
     if (existing.status === "withdrawn" || existing.status === "cancelled" || existing.status === "rejected") {
-      // §8.3: resuming a withdrawn application reuses the same record and
-      // re-enters the queue at its end (new status, fresh timestamps).
+      // §8.3: resume reuses the same record and re-enters the queue at its
+      // end. Guarded by the old status so a concurrent decision can never be
+      // clobbered back to in_progress.
       const ts = now();
-      await db.prepare(
-        `UPDATE applications SET status = 'in_progress', form_id = ?, form_version_id = ?, answers_json = ?, submitted_at = NULL, decided_at = NULL, decided_by_user_id = NULL, decision_note = NULL, last_activity_at = ?, updated_at = ? WHERE id = ?`,
+      const res = await db.prepare(
+        `UPDATE applications SET status = 'in_progress', form_id = ?, form_version_id = ?, answers_json = ?, submitted_at = NULL, decided_at = NULL, decided_by_user_id = NULL, decision_note = NULL, last_activity_at = ?, updated_at = ? WHERE id = ? AND status IN ('withdrawn','cancelled','rejected')`,
       ).bind(formId, formVersionId, "{}", ts, ts, existing.id).run();
+      if ((res as { meta?: { changes?: number } }).meta?.changes === 0) {
+        return (await getApplication(db, eventId, userId))!;
+      }
     }
     return (await getApplication(db, eventId, userId))!;
   }
+  // Race-safe insert (§8.3): UNIQUE(event_id,user_id) — the loser re-reads.
   const ts = now();
   const app: StoredApplication = {
     id: newId(), eventId, formId, formVersionId, userId, status: "in_progress", isPriority: false,
@@ -139,9 +144,9 @@ export async function getOrCreateDraft(
     decidedByUserId: null, decisionNote: null, lastActivityAt: ts, createdAt: ts, updatedAt: ts,
   };
   await db.prepare(
-    `INSERT INTO applications (id, event_id, form_id, form_version_id, user_id, status, is_priority, answers_json, last_activity_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'in_progress', 0, '{}', ?, ?, ?)`,
+    `INSERT OR IGNORE INTO applications (id, event_id, form_id, form_version_id, user_id, status, is_priority, answers_json, last_activity_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'in_progress', 0, '{}', ?, ?, ?)`,
   ).bind(app.id, eventId, formId, formVersionId, userId, ts, ts, ts).run();
-  return app;
+  return (await getApplication(db, eventId, userId)) ?? app;
 }
 
 /** Save one answer (draft persistence, §5.2) and push the abandonment due_at (§12.3). */
@@ -222,6 +227,9 @@ export async function decideApplication(
 ): Promise<StoredApplication> {
   const app = await getApplicationById(db, applicationId);
   if (!app || !canDecide(app.status)) throw new Error("این درخواست دیگر در صف تصمیم‌گیری نیست.");
+  if (decision === "approved" && app.status === "waitlisted") {
+    throw new Error("این درخواست در لیست انتظار است؛ ابتدا به صف بررسی دعوتش کنید.");
+  }
   const ts = now();
   const res = await db.prepare(
     `UPDATE applications SET status = ?, decided_at = ?, decided_by_user_id = ?, decision_note = ?, updated_at = ? WHERE id = ? AND status IN ('submitted','under_review','waitlisted')`,
@@ -249,16 +257,17 @@ export async function promoteWaitlisted(db: D1Database, applicationId: string, a
 
 /** Withdraw (§8.3, pre-decision) vs participant cancel (§8.3, post-acceptance). */
 export async function withdrawApplication(db: D1Database, applicationId: string, userId: string): Promise<StoredApplication> {
-  const app = await getApplicationById(db, applicationId);
-  if (!app || app.userId !== userId || !canWithdraw(app.status)) throw new Error("این درخواست قابل پس‌گیری نیست.");
-  await db.prepare(`UPDATE applications SET status = 'withdrawn', updated_at = ? WHERE id = ?`).bind(now(), applicationId).run();
+  // Conditional: a concurrent decision wins and this throws instead of clobbering it.
+  const res = await db.prepare(`UPDATE applications SET status = 'withdrawn', updated_at = ? WHERE id = ? AND user_id = ? AND status IN ('in_progress','submitted','under_review','waitlisted')`)
+    .bind(now(), applicationId, userId).run();
+  if ((res as { meta?: { changes?: number } }).meta?.changes !== 1) throw new Error("این درخواست دیگر قابل پس‌گیری نیست.");
   return (await getApplicationById(db, applicationId))!;
 }
 
 export async function cancelOwnApplication(db: D1Database, applicationId: string, userId: string): Promise<StoredApplication> {
-  const app = await getApplicationById(db, applicationId);
-  if (!app || app.userId !== userId || !canCancelOwn(app.status)) throw new Error("این درخواست قابل لغو نیست.");
-  await db.prepare(`UPDATE applications SET status = 'cancelled', updated_at = ? WHERE id = ?`).bind(now(), applicationId).run();
+  const res = await db.prepare(`UPDATE applications SET status = 'cancelled', updated_at = ? WHERE id = ? AND user_id = ? AND status IN ('approved','confirmed')`)
+    .bind(now(), applicationId, userId).run();
+  if ((res as { meta?: { changes?: number } }).meta?.changes !== 1) throw new Error("این درخواست دیگر قابل لغو نیست.");
   return (await getApplicationById(db, applicationId))!;
 }
 
@@ -413,9 +422,17 @@ export async function listAttendedUserIds(db: D1Database, eventId: string, state
 // --- Announcements (§12.1) --------------------------------------------------------------
 
 export async function createAnnouncement(db: D1Database, eventId: string, segment: string, text: string, actorUserId: string): Promise<string[]> {
-  const apps = await listApplicationsByEvent(db, eventId);
   const { segmentMatches } = await import("../core/applications");
-  const recipients = [...new Set(apps.filter((a) => segmentMatches(a.status, segment)).map((a) => a.userId))];
+  const KNOWN = ["started", "submitted", "awaiting_review", "approved", "confirmed", "waitlisted", "cancelled", "attended"];
+  if (!KNOWN.includes(segment)) return [];
+  const apps = await listApplicationsByEvent(db, eventId);
+  let recipients: string[];
+  if (segment === "attended") {
+    // §12.1: the attended segment comes from the attendance table, not statuses.
+    recipients = [...new Set(await listAttendedUserIds(db, eventId, "attended"))];
+  } else {
+    recipients = [...new Set(apps.filter((a) => segmentMatches(a.status, segment)).map((a) => a.userId))];
+  }
   const id = newId();
   await db.prepare(`INSERT INTO announcements (id, event_id, segment, text, created_by_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
     .bind(id, eventId, segment, text, actorUserId, now()).run();

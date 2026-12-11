@@ -135,8 +135,8 @@ export function segmentMatches(status: AppStatus, segment: string): boolean {
     case "confirmed": return status === "confirmed";
     case "waitlisted": return status === "waitlisted";
     case "cancelled": return status === "cancelled" || status === "withdrawn";
-    case "attended": return status === "confirmed" || status === "approved"; // refined by attendance table
-    default: return status === "submitted" || status === "under_review" || status === "approved" || status === "confirmed" || status === "waitlisted";
+    case "attended": return false; // resolved from the attendance table (§12.1), not statuses
+    default: return false; // unknown segments match nobody (no silent over-send)
   }
 }
 
