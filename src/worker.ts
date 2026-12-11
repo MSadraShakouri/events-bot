@@ -293,10 +293,10 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     // answering silently first dismisses the toast chance. So we keep a
     // single deferred answer — silent by default, saved-toast when a save
     // happens — fired AFTER the edit, so the toast is never lost.
-    let toast = false; // set when a save needs the ✅ toast
+    let toastText: string | null = null;
     const answer = async () => {
       try {
-        await client.answerCallbackQuery(cq.id, toast ? fa.toastSaved : undefined);
+        await client.answerCallbackQuery(cq.id, toastText ? toastText : undefined);
       } catch (err) {
         console.warn("answerCallbackQuery failed", err);
       }
@@ -369,7 +369,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         if (field) {
           await updateProfileField(env.DB, userId, field.key, confirmFlow.context.value);
           await clearFlow(env.DB, userId, platform);
-          toast = true;
+          toastText = fa.toastSavedField(field.labelFa, displayValue(field, confirmFlow.context.value));
           await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId));
           await answer();
           return;
@@ -389,7 +389,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const field = FIELD_BY_KEY.get(parsed.key);
       if (field?.options?.some((o) => o.value === parsed.value)) {
         await updateProfileField(env.DB, userId, parsed.key, parsed.value);
-        toast = true;
+        toastText = fa.toastSavedField(field.labelFa, displayValue(field, parsed.value));
         await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId));
         await answer();
         return;
