@@ -1077,14 +1077,13 @@ async function advanceRegistration(
   flow: { step: string; context: Record<string, unknown> },
 ): Promise<boolean> {
   const ctx = flow.context as unknown as RegFlowCtx;
-  if (!ctx.appId || !ctx.formId) return false;
-  const loaded = await regLoad(env, ctx);
-  if (!loaded) return false;
-  const field = loaded.fields[ctx.idx];
   const chatId = incoming.chatId;
   const platform = incoming.platform;
 
+  // Receipt upload (§9) needs no form definition — handled before regLoad so
+  // the appPay/pay-button flow (which carries only an applicationId) works.
   if (flow.step === "await_receipt") {
+    if (!ctx.appId) return false;
     if (!incoming.file) {
       await client.sendMessage({ chatId, text: fa.appPayAsk, keyboard: [[{ label: fa.back, callbackData: cb.myRegs }]] });
       return true;
@@ -1094,6 +1093,11 @@ async function advanceRegistration(
     await client.sendMessage({ chatId, text: fa.appPayReceived, keyboard: [[{ label: fa.myRegs, callbackData: cb.myRegs }]] });
     return true;
   }
+
+  if (!ctx.appId || !ctx.formId) return false;
+  const loaded = await regLoad(env, ctx);
+  if (!loaded) return false;
+  const field = loaded.fields[ctx.idx];
   if (flow.step === "await_file") {
     if (!field || field.type !== "file") return false;
     if (!incoming.file) {
