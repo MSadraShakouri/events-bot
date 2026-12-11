@@ -30,6 +30,10 @@ export interface IncomingMessage {
   platformUserId: string;
   chatId: string;
   text: string;
+  /** File attached to the message (§5.1 uploads, §9 receipts). */
+  file?: { fileId: string; fileName?: string; mimeType?: string; fileSize?: number };
+  /** Best-effort sender display name for owner inbox labels. */
+  senderName?: string;
   username?: string;
   firstName?: string;
   lastName?: string;

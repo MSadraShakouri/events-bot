@@ -6,6 +6,7 @@
  * Pure rules live in src/core/applications.ts.
  */
 import { newId } from "./users";
+import type { Platform } from "../core/types";
 import {
   canCancelOwn,
   canDecide,
@@ -183,7 +184,7 @@ export interface SubmitResult {
  * has a free seat the application is 'submitted', otherwise 'waitlisted'.
  */
 export async function submitApplication(
-  db: D1Database, applicationId: string, definition: FormDefinition, profile?: Record<string, string | null>,
+  db: D1Database, applicationId: string, definition: FormDefinition, profile?: Record<string, string | null>, isPriority?: boolean,
 ): Promise<SubmitResult> {
   const app = await getApplicationById(db, applicationId);
   if (!app) throw new Error("application not found");
@@ -204,9 +205,9 @@ export async function submitApplication(
   const res = await db.prepare(
     `UPDATE applications
      SET status = CASE WHEN ? = 'unlimited' OR (SELECT COUNT(*) FROM applications WHERE event_id = ? AND status IN ('submitted','under_review','approved','confirmed')) < ? THEN 'submitted' ELSE 'waitlisted' END,
-         submitted_at = ?, last_activity_at = ?, updated_at = ?
+         is_priority = ?, submitted_at = ?, last_activity_at = ?, updated_at = ?
      WHERE id = ? AND status = 'in_progress'`,
-  ).bind(mode, app.eventId, cap ?? 0, ts, ts, ts, applicationId).run();
+  ).bind(mode, app.eventId, cap ?? 0, isPriority ? 1 : 0, ts, ts, ts, applicationId).run();
   if ((res as { meta?: { changes?: number } }).meta?.changes !== 1) {
     throw new Error("ثبت درخواست ممکن نشد؛ لطفاً دوباره تلاش کنید.");
   }
@@ -227,6 +228,22 @@ export async function decideApplication(
   ).bind(decision, ts, actorUserId, note?.trim() || null, ts, applicationId).run();
   if ((res as { meta?: { changes?: number } }).meta?.changes !== 1) throw new Error("این درخواست همین حالا توسط همکار دیگری بررسی شد.");
   await audit(db, actorUserId, `application.${decision}`, "application", applicationId, { eventId: app.eventId });
+  return (await getApplicationById(db, applicationId))!;
+}
+
+/**
+ * Promote from waitlist (§10): the creator explicitly invites the next
+ * person; never automatic. Moves waitlisted → submitted (a seat is held
+ * even if it nudges past nominal capacity — the creator chose it).
+ */
+export async function promoteWaitlisted(db: D1Database, applicationId: string, actorUserId: string): Promise<StoredApplication> {
+  const app = await getApplicationById(db, applicationId);
+  if (!app || app.status !== "waitlisted") throw new Error("این درخواست در لیست انتظار نیست.");
+  const ts = now();
+  const res = await db.prepare(`UPDATE applications SET status = 'submitted', decided_at = ?, decided_by_user_id = ?, updated_at = ? WHERE id = ? AND status = 'waitlisted'`)
+    .bind(ts, actorUserId, ts, applicationId).run();
+  if ((res as { meta?: { changes?: number } }).meta?.changes !== 1) throw new Error("این درخواست همین حالا تغییر وضعیت داده است.");
+  await audit(db, actorUserId, "application.promoted", "application", applicationId, { eventId: app.eventId });
   return (await getApplicationById(db, applicationId))!;
 }
 
@@ -489,6 +506,20 @@ export async function decideRepApplication(db: D1Database, applicationId: string
   }
   await audit(db, actorUserId, approve ? "rep_application.approved" : "rep_application.rejected", "organization", row.organization_id, { requesterUserId: row.requester_user_id });
   return { id: row.id, requesterUserId: row.requester_user_id, organizationId: row.organization_id, targetRole: row.target_role, claimedPosition: row.claimed_position, reason: row.reason, status: approve ? "approved" : "rejected" };
+}
+
+// --- File answers (§5.1) --------------------------------------------------------------
+
+export interface StoredApplicationFile { id: string; stableKey: string; telegramFileId: string | null; baleFileId: string | null; fileName: string | null; }
+
+export async function recordApplicationFile(db: D1Database, applicationId: string, stableKey: string, platform: string, fileId: string, fileName?: string, mimeType?: string, fileSize?: number): Promise<void> {
+  await db.prepare(`INSERT INTO application_files (id, application_id, stable_key, telegram_file_id, bale_file_id, file_name, mime_type, file_size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(newId(), applicationId, stableKey, platform === "telegram" ? fileId : null, platform === "bale" ? fileId : null, fileName ?? null, mimeType ?? null, fileSize ?? null, now()).run();
+}
+
+export async function listApplicationFiles(db: D1Database, applicationId: string): Promise<StoredApplicationFile[]> {
+  const rows = await db.prepare(`SELECT id, stable_key, telegram_file_id, bale_file_id, file_name FROM application_files WHERE application_id = ? ORDER BY created_at ASC`).bind(applicationId).all<{ id: string; stable_key: string; telegram_file_id: string | null; bale_file_id: string | null; file_name: string | null }>();
+  return rows.results.map((r) => ({ id: r.id, stableKey: r.stable_key, telegramFileId: r.telegram_file_id, baleFileId: r.bale_file_id, fileName: r.file_name }));
 }
 
 /** Does this event's application occupy a seat right now? (for the UI seat meter) */

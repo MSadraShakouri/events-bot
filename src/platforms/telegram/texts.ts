@@ -222,6 +222,142 @@ export const fa = {
   orgMemberRemove: "🗑️ حذف",
   orgMembersEmpty: "هنوز عضوی ثبت نشده است.",
   orgAdminOnly: "فقط ادمین سازمان به این بخش دسترسی دارد.",
+  // --- Phase 4: registration (§5.2, §7–§10) ---
+  myRegs: "📝 ثبت‌نام‌های من",
+  appStart: "📝 شروع ثبت‌نام",
+  appResume: "▶️ ادامه فرم",
+  appSubmit: "📤 ثبت نهایی درخواست",
+  appSaveExit: "💾 ذخیره و خروج",
+  appWithdraw: "↩️ پس‌گیری درخواست",
+  appCancelOwn: "🗑️ لغو ثبت‌نام من",
+  appReview: "📬 صف بررسی درخواست‌ها",
+  appView: "👁️ مشاهده درخواست",
+  appApprove: "✅ تأیید",
+  appReject: "❌ رد",
+  appWait: "⏳ لیست انتظار",
+  appPromote: "⬆️ دعوت نفر اول انتظار",
+  appStatusInProgress: "✍️ در حال تکمیل",
+  appStatusSubmitted: "📥 ثبت‌شده",
+  appStatusUnderReview: "🔍 در بررسی",
+  appStatusApproved: "✅ تأییدشده",
+  appStatusRejected: "❌ ردشده",
+  appStatusWaitlisted: "⏳ لیست انتظار",
+  appStatusConfirmed: "🎟️ قطعی‌شده",
+  appStatusWithdrawn: "↩️ پس‌گرفته‌شده",
+  appStatusCancelled: "🗑️ لغوشده",
+  appSubmitted: "✅ درخواست شما ثبت شد و در صف بررسی است.",
+  appWaitlisted: "⏳ ظرفیت تکمیل شد؛ درخواست شما در لیست انتظار است و سازنده خبرتان می‌کند.",
+  appSavedDraft: "💾 فرم ذخیره شد. هر وقت خواستید از «ثبت‌نام‌های من» ادامه دهید.",
+  appWithdrawn: "↩️ درخواست پس گرفته شد.",
+  appCancelledOwn: "🗑️ ثبت‌نام شما لغو شد.",
+  appAskFile: "📎 لطفاً فایل را بفرستید:",
+  appFileReceived: "✅ فایل دریافت شد.",
+  appReuseSaved: (value: string) => `📋 مقدار ذخیره‌شده شما: ${value}`,
+  appUseSaved: "✅ استفاده از مقدار ذخیره‌شده",
+  appEditValue: "✏️ ویرایش و نوشتن",
+  appAskOption: "بنویسید (شماره گزینه یا متن):",
+  appMultiHint: "چند گزینه را بزنید؛ ✅ یعنی انتخاب شده:",
+  appMultiSave: "✅ ذخیره انتخاب‌ها",
+  appNext: "➡️ بعدی",
+  appBackField: "⬅️ سوال قبلی",
+  appSummaryTitle: "📝 بازبینی درخواست",
+  appSummaryHint: "اگر درست است، ثبت نهایی کنید؛ با «سوال قبلی» هم می‌توانید برگردید.",
+  appSummarySubmit: "📤 ثبت نهایی",
+  appQuestionOf: (a: string | number, b: string | number) => `سوال ${a} از ${b}`,
+  appNoFormYet: "این فعالیت هنوز فرم ثبت‌نامی ندارد.",
+  appAlreadyOpen: (status: string) => `وضعیت درخواست شما: ${status}`,
+  appHardBlocked: "متأسفانه شرایط این فعالیت را ندارید و نمی‌توانید ثبت‌نام کنید.",
+  appHardBlockedFields: (f: string) => `فیلدهای عدم انطباق: ${f}`,
+  appSeatMeter: (occ: number, cap: string) => `👥 ${occ} از ${cap} صندلی پر شده`,
+  appQueuePos: (n: number) => `⏳ جایگاه شما در انتظار: ${n}`,
+  appDecided: "✅ تصمیم ثبت شد.",
+  appNeedsDecision: "این درخواست دیگر در صف نیست.",
+  queueEmpty: "درخواستی برای بررسی ندارید. ✅",
+  promLabel: (name: string) => `⬆️ دعوت «${name}»`,
+  appViewTitle: "📋 جزئیات درخواست",
+  appViewApplicant: (name: string) => `متقاضی: ${name}`,
+  statusApprovedToast: "🎉 درخواست شما تأیید شد!",
+  statusRejectedToast: "متأسفانه درخواست شما پذیرفته نشد. می‌توانید متن درخواست را ببینید و در صورت امکان اصلاح/ثبت دوباره کنید.",
+  statusWaitlistedToast: "⏳ درخواست شما در لیست انتظار قرار گرفت.",
+  statusConfirmedToast: "🎟️ ثبت‌نام شما قطعی شد!",
+  appRegisteredSoon: "ثبت‌نام در فاز بعد فعال می‌شود. 🙏",
+  appPaymentNeeded: "💳 پرداخت نیازمند رسید است.",
+  appPaySend: "💳 ارسال رسید پرداخت",
+  appPayAsk: "رسید پرداخت (تصویر یا سند) را بفرستید؛ در صورت وجود کد پیگیری را هم بنویسید:",
+  appPayRef: "کد پیگیری (اختیاری):",
+  appPayReceived: "✅ رسید شما دریافت شد و در حال بررسی است.",
+  appPayVerified: "✅ پرداخت شما تأیید شد.",
+  appPayRejected: "❌ رسید شما تأیید نشد. لطفاً رسید صحیح را دوباره بفرستید.",
+  appPayVerify: "✅ تأیید پرداخت",
+  appPayReject: "❌ رد رسید",
+  refundTitle: "💸 استرداد وجه",
+  refundNext: "➡️ گام بعدی استرداد",
+  refundCompleted: "✅ استرداد کامل شد.",
+  refundPending: "⏳ استرداد در انتظار بررسی است.",
+  attendYes: "✅ حاضر",
+  attendNo: "❌ غایب",
+  attendTitle: "📋 حضور و غیاب",
+  critTitle: "🎯 شرایط و اولویت‌ها",
+  critAdd: "➕ افزودن شرط",
+  critHard: "⛔ فقط این گروه",
+  critPriority: "🎖️ اولویت برای این گروه",
+  critPickField: "کدام فیلد پروفایل؟",
+  critAskValues: "مقادیر مجاز را با کاما بنویسید (مثلاً: مهندسی صنایع، مهندسی برق):",
+  critAdded: "✅ شرط اضافه شد.",
+  critRemove: "🗑️ حذف شرط",
+  critEmpty: "هنوز شرطی تنظیم نشده است.",
+  annTitle: "📣 پیام همگانی",
+  annPickSegment: "به کدام گروه پیام بدهم؟",
+  annAskText: "متن پیام را بنویسید:",
+  annSent: (n: number) => `📣 پیام برای ${n} نفر ارسال شد.`,
+  seg_started: "شروع‌کنندگان",
+  seg_submitted: "ثبت‌کنندگان",
+  seg_awaiting_review: "در صف بررسی",
+  seg_approved: "تأییدشده‌ها",
+  seg_confirmed: "قطعی‌شده‌ها",
+  seg_waitlisted: "لیست انتظار",
+  seg_cancelled: "لغوشده‌ها",
+  seg_attended: "حاضرین",
+  csvExportBtn: "📊 خروجی CSV",
+  csvExported: "📊 فایل CSV آماده شد.",
+  fbAsk: "نظر شما درباره این رویداد خیلی مهم است 🙏",
+  fbRate: "تجربه کلی شما؟",
+  fbAgain: "دوباره شرکت می‌کنید؟",
+  fbOrg: "نظرتان درباره برگزاری و سازماندهی؟ (اختیاری)",
+  fbSuggest: "پیشنهاد یا حرفی دارید؟ (اختیاری)",
+  fbSkip: "⏭️ رد کردن",
+  fbSaved: "🙏 ممنون که نظرتان را گفتید!",
+  repsApply: "🏢 درخواست نمایندگی",
+  repsApplyTitle: "درخواست نمایندگی / ادمین سازمان",
+  repsAskPosition: "سمت شما در سازمان چیست؟ (اختیاری)",
+  repsAskReason: "دلیل درخواست را بنویسید:",
+  repsAskRole: "برای چه نقشی درخواست می‌دهید؟",
+  repsSent: "✅ درخواست شما برای ادمین‌های سازمان ارسال شد.",
+  repApprove: "✅ تأیید درخواست",
+  repReject: "❌ رد درخواست",
+  repsInbox: "📥 درخواست‌های نمایندگی",
+  ownerPanel: "🛡️ پنل مالک بات",
+  ownerCreateOrg: "🏢 ساخت سازمان",
+  ownerAskOrgName: "نام سازمان را بنویسید:",
+  ownerAskAdminId: "آیدی عددی یا @یوزرنیم ادمین را بنویسید:",
+  ownerAdminSet: "✅ ادمین سازمان تعیین شد.",
+  inbox: "📥 نیازمند توجه",
+  inboxEmpty: "همه‌چیز مرتب است. ✅",
+  socialProof: (n: number) => `👥 ${n} نفر از افرادی که در رویدادهای قبلی شما بودند، این را هم ثبت‌نام کرده‌اند.`,
+  reminderTitle: "⏰ یادآوری رویداد",
+  reminderAskText: "متن یادآوری را بنویسید:",
+  reminderAskWhen: "ساعت یادآوری را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۸ ۰۹:۰۰):",
+  reminderScheduled: "⏰ یادآوری تنظیم شد.",
+  reminderAskPref: "برای یادآوری‌ها چه سیاستی باشد؟",
+  reminderPrefAuto: "خودکار ارسال شود",
+  reminderPrefAsk: "هر بار از من بپرس",
+  reminderPrefOff: "هیچ یادآوری‌ای نباشد",
+  reminderPrefSet: "✅ سیاست یادآوری ذخیره شد.",
+  reminderPrefAskMsg: "یادآوری رویداد آماده است. بفرستم؟",
+  reminderSendNow: "📤 همین حالا بفرست",
+  outcomeNoticeAsk: (title: string, decision: string) => `تصمیم برای «${title}» ثبت شد (${decision}). اطلاع‌رسانی به متقاضی؟`,
+  sendNotice: "📤 ارسال اطلاع",
+  noticeWithheld: "⏸️ فعلاً ارسال نمی‌خواهد",
   userNotFound: "کاربری با این آیدی پیدا نشد. آیدی عددی یا @یوزرنیم فردی را وارد کنید که قبلاً بات را استارت زده باشد.",
   approvalPending: "⏳ در انتظار",
   approvalApproved: "✅ تأییدشده",
@@ -348,6 +484,63 @@ export const cb = {
   orgCreate: "oc",
   myOrgs: "mo",
   orgHome: "oh",
+  myRegs: "mr",
+  appStart: "ast",
+  appNext: "anx",
+  appReuse: "aru",
+  appEdit: "aed",
+  appOpt: "aop",
+  appMulti: "amu",
+  appMultiSave: "ams",
+  appSubmit: "asm",
+  appBackField: "abf",
+  appResume: "adr",
+  appWithdraw: "awd",
+  appCancelOwn: "aco",
+  appPay: "apy",
+  appReview: "arv",
+  appView: "avw",
+  appApprove: "aap",
+  appReject: "arj",
+  appWait: "awt",
+  appPromote: "apr",
+  appHome: "ah",
+  payVerify: "pv",
+  payReject: "prj",
+  refundNext: "rfs",
+  attendYes: "aty",
+  attList: "atl",
+  attendNo: "atn",
+  criteria: "crt",
+  critAdd: "cta",
+  critField: "ctf",
+  critHard: "cth",
+  critPriority: "ctp",
+  critRemove: "ctr",
+  announce: "ann",
+  annSegment: "ans",
+  annSend: "ansi",
+  csvExport: "csv",
+  fbStart: "fbs",
+  fbRate: "fbr",
+  fbAgainYes: "fby",
+  fbAgainNo: "fbn",
+  fbSkip: "fbk",
+  repsApply: "rpa",
+  repApprove: "rpo",
+  repReject: "rpr",
+  ownerPanel: "owp",
+  ownerOrg: "owo",
+  ownerAdmin: "owa",
+  inbox: "inb",
+  reminderAsk: "rma",
+  reminderPrefAuto: "rpa2",
+  reminderPrefAsk: "rpq",
+  reminderPrefOff: "rpo2",
+  reminderSend: "rms",
+  noticeSend: "nse",
+  noticeHold: "nho",
+
   eventFaqs: "efa",
   eventFaqAdd: "efad",
   eventFaqDelete: "efx",
@@ -424,6 +617,59 @@ export type ParsedCallback =
   | { kind: "myOrgs" }
   | { kind: "findClearTags" }
   | { kind: "orgHome"; orgId: string }
+  | { kind: "myRegs" }
+  | { kind: "appStart"; formId: string }
+  | { kind: "appNext" }
+  | { kind: "appReuse" }
+  | { kind: "appEdit" }
+  | { kind: "appOpt"; index: number }
+  | { kind: "appMulti"; index: number }
+  | { kind: "appMultiSave" }
+  | { kind: "appSubmit" }
+  | { kind: "appBackField" }
+  | { kind: "appResume"; applicationId: string }
+  | { kind: "appWithdraw"; applicationId: string }
+  | { kind: "appCancelOwn"; applicationId: string }
+  | { kind: "appPay"; applicationId: string }
+  | { kind: "appReview"; eventId: string }
+  | { kind: "appView"; applicationId: string }
+  | { kind: "appApprove"; applicationId: string }
+  | { kind: "appReject"; applicationId: string }
+  | { kind: "appWait"; applicationId: string }
+  | { kind: "appPromote"; eventId: string }
+  | { kind: "appHome"; applicationId: string }
+  | { kind: "payVerify"; applicationId: string }
+  | { kind: "payReject"; applicationId: string }
+  | { kind: "refundNext"; applicationId: string }
+  | { kind: "attendYes"; applicationId: string }
+  | { kind: "attList"; eventId: string }
+  | { kind: "attendNo"; applicationId: string }
+  | { kind: "criteria"; eventId: string }
+  | { kind: "critAdd" }
+  | { kind: "critField"; fieldKey: string }
+  | { kind: "critHard" }
+  | { kind: "critPriority" }
+  | { kind: "critRemove"; criterionId: string }
+  | { kind: "announce"; eventId: string }
+  | { kind: "annSegment"; segment: string }
+  | { kind: "annSend" }
+  | { kind: "csvExport"; eventId: string }
+  | { kind: "fbStart"; applicationId: string }
+  | { kind: "fbRate"; rating: number }
+  | { kind: "fbAgain"; yes: boolean }
+  | { kind: "fbSkip" }
+  | { kind: "repsApply"; orgId: string }
+  | { kind: "repApprove"; applicationId: string }
+  | { kind: "repReject"; applicationId: string }
+  | { kind: "ownerPanel" }
+  | { kind: "ownerOrg" }
+  | { kind: "ownerAdmin"; orgId: string }
+  | { kind: "inbox" }
+  | { kind: "reminderAsk"; eventId: string }
+  | { kind: "reminderPref"; pref: "auto" | "ask" | "off" }
+  | { kind: "reminderSend"; eventId: string }
+  | { kind: "noticeSend"; applicationId: string }
+  | { kind: "noticeHold"; applicationId: string }
   | { kind: "eventFaqs"; eventId: string }
   | { kind: "eventFaqAdd" }
   | { kind: "eventFaqDelete"; faqId: string }
@@ -534,6 +780,99 @@ export function parseCallback(data: string): ParsedCallback {
   if (data === cb.eventCoorgAdd) return { kind: "eventCoorgAdd" };
   if (data === cb.orgMemberAdd) return { kind: "orgMemberAdd" };
   if (data === cb.orgMemberRoleAdmin) return { kind: "orgMemberRole", role: "admin" };
+  const myRegs = data === cb.myRegs;
+  if (myRegs) return { kind: "myRegs" };
+  const appStart = data.match(new RegExp(`^${cb.appStart}:(${UUID_RE})$`));
+  if (appStart) return { kind: "appStart", formId: appStart[1]! };
+  if (data === cb.appNext) return { kind: "appNext" };
+  if (data === cb.appReuse) return { kind: "appReuse" };
+  if (data === cb.appEdit) return { kind: "appEdit" };
+  const appOpt = data.match(/^aop:(\d{1,2})$/);
+  if (appOpt) return { kind: "appOpt", index: Number(appOpt[1]) };
+  const appMulti = data.match(/^amu:(\d{1,2})$/);
+  if (appMulti) return { kind: "appMulti", index: Number(appMulti[1]) };
+  if (data === cb.appMultiSave) return { kind: "appMultiSave" };
+  if (data === cb.appSubmit) return { kind: "appSubmit" };
+  if (data === cb.appBackField) return { kind: "appBackField" };
+  const appResume = data.match(new RegExp(`^${cb.appResume}:(${UUID_RE})$`));
+  if (appResume) return { kind: "appResume", applicationId: appResume[1]! };
+  const appWithdraw = data.match(new RegExp(`^${cb.appWithdraw}:(${UUID_RE})$`));
+  if (appWithdraw) return { kind: "appWithdraw", applicationId: appWithdraw[1]! };
+  const appCancelOwn = data.match(new RegExp(`^${cb.appCancelOwn}:(${UUID_RE})$`));
+  if (appCancelOwn) return { kind: "appCancelOwn", applicationId: appCancelOwn[1]! };
+  const appPay = data.match(new RegExp(`^${cb.appPay}:(${UUID_RE})$`));
+  if (appPay) return { kind: "appPay", applicationId: appPay[1]! };
+  const appReview = data.match(new RegExp(`^${cb.appReview}:(${UUID_RE})$`));
+  if (appReview) return { kind: "appReview", eventId: appReview[1]! };
+  const appView = data.match(new RegExp(`^${cb.appView}:(${UUID_RE})$`));
+  if (appView) return { kind: "appView", applicationId: appView[1]! };
+  const appApprove = data.match(new RegExp(`^${cb.appApprove}:(${UUID_RE})$`));
+  if (appApprove) return { kind: "appApprove", applicationId: appApprove[1]! };
+  const appReject = data.match(new RegExp(`^${cb.appReject}:(${UUID_RE})$`));
+  if (appReject) return { kind: "appReject", applicationId: appReject[1]! };
+  const appWait = data.match(new RegExp(`^${cb.appWait}:(${UUID_RE})$`));
+  if (appWait) return { kind: "appWait", applicationId: appWait[1]! };
+  const appPromote = data.match(new RegExp(`^${cb.appPromote}:(${UUID_RE})$`));
+  if (appPromote) return { kind: "appPromote", eventId: appPromote[1]! };
+  const appHome = data.match(new RegExp(`^${cb.appHome}:(${UUID_RE})$`));
+  if (appHome) return { kind: "appHome", applicationId: appHome[1]! };
+  const payVerify = data.match(new RegExp(`^${cb.payVerify}:(${UUID_RE})$`));
+  if (payVerify) return { kind: "payVerify", applicationId: payVerify[1]! };
+  const payReject = data.match(new RegExp(`^${cb.payReject}:(${UUID_RE})$`));
+  if (payReject) return { kind: "payReject", applicationId: payReject[1]! };
+  const refundNext = data.match(new RegExp(`^${cb.refundNext}:(${UUID_RE})$`));
+  if (refundNext) return { kind: "refundNext", applicationId: refundNext[1]! };
+  const attendYes = data.match(new RegExp(`^${cb.attendYes}:(${UUID_RE})$`));
+  if (attendYes) return { kind: "attendYes", applicationId: attendYes[1]! };
+  const attList = data.match(new RegExp(`^${cb.attList}:(${UUID_RE})$`));
+  if (attList) return { kind: "attList", eventId: attList[1]! };
+  const attendNo = data.match(new RegExp(`^${cb.attendNo}:(${UUID_RE})$`));
+  if (attendNo) return { kind: "attendNo", applicationId: attendNo[1]! };
+  const criteria = data.match(new RegExp(`^${cb.criteria}:(${UUID_RE})$`));
+  if (criteria) return { kind: "criteria", eventId: criteria[1]! };
+  if (data === cb.critAdd) return { kind: "critAdd" };
+  const critField = data.match(/^ctf:([a-z_]+)$/);
+  if (critField) return { kind: "critField", fieldKey: critField[1]! };
+  if (data === cb.critHard) return { kind: "critHard" };
+  if (data === cb.critPriority) return { kind: "critPriority" };
+  const critRemove = data.match(new RegExp(`^${cb.critRemove}:(${UUID_RE})$`));
+  if (critRemove) return { kind: "critRemove", criterionId: critRemove[1]! };
+  const announce = data.match(new RegExp(`^${cb.announce}:(${UUID_RE})$`));
+  if (announce) return { kind: "announce", eventId: announce[1]! };
+  const annSegment = data.match(/^ans:([a-z_]+)$/);
+  if (annSegment) return { kind: "annSegment", segment: annSegment[1]! };
+  if (data === cb.annSend) return { kind: "annSend" };
+  const csvExport = data.match(new RegExp(`^${cb.csvExport}:(${UUID_RE})$`));
+  if (csvExport) return { kind: "csvExport", eventId: csvExport[1]! };
+  const fbStart = data.match(new RegExp(`^${cb.fbStart}:(${UUID_RE})$`));
+  if (fbStart) return { kind: "fbStart", applicationId: fbStart[1]! };
+  const fbRate = data.match(/^fbr:([1-5])$/);
+  if (fbRate) return { kind: "fbRate", rating: Number(fbRate[1]) };
+  if (data === cb.fbAgainYes) return { kind: "fbAgain", yes: true };
+  if (data === cb.fbAgainNo) return { kind: "fbAgain", yes: false };
+  if (data === cb.fbSkip) return { kind: "fbSkip" };
+  const repsApply = data.match(new RegExp(`^${cb.repsApply}:(${UUID_RE})$`));
+  if (repsApply) return { kind: "repsApply", orgId: repsApply[1]! };
+  const repApprove = data.match(new RegExp(`^${cb.repApprove}:(${UUID_RE})$`));
+  if (repApprove) return { kind: "repApprove", applicationId: repApprove[1]! };
+  const repReject = data.match(new RegExp(`^${cb.repReject}:(${UUID_RE})$`));
+  if (repReject) return { kind: "repReject", applicationId: repReject[1]! };
+  if (data === cb.ownerPanel) return { kind: "ownerPanel" };
+  if (data === cb.ownerOrg) return { kind: "ownerOrg" };
+  const ownerAdmin = data.match(new RegExp(`^${cb.ownerAdmin}:(${UUID_RE})$`));
+  if (ownerAdmin) return { kind: "ownerAdmin", orgId: ownerAdmin[1]! };
+  if (data === cb.inbox) return { kind: "inbox" };
+  const reminderAsk = data.match(new RegExp(`^${cb.reminderAsk}:(${UUID_RE})$`));
+  if (reminderAsk) return { kind: "reminderAsk", eventId: reminderAsk[1]! };
+  if (data === cb.reminderPrefAuto) return { kind: "reminderPref", pref: "auto" };
+  if (data === cb.reminderPrefAsk) return { kind: "reminderPref", pref: "ask" };
+  if (data === cb.reminderPrefOff) return { kind: "reminderPref", pref: "off" };
+  const reminderSend = data.match(new RegExp(`^${cb.reminderSend}:(${UUID_RE})$`));
+  if (reminderSend) return { kind: "reminderSend", eventId: reminderSend[1]! };
+  const noticeSend = data.match(new RegExp(`^${cb.noticeSend}:(${UUID_RE})$`));
+  if (noticeSend) return { kind: "noticeSend", applicationId: noticeSend[1]! };
+  const noticeHold = data.match(new RegExp(`^${cb.noticeHold}:(${UUID_RE})$`));
+  if (noticeHold) return { kind: "noticeHold", applicationId: noticeHold[1]! };
   if (data === cb.orgMemberRoleRep) return { kind: "orgMemberRole", role: "representative" };
   const tagToggle = data.match(/^tg:(\d{1,3})$/);
   if (tagToggle) return { kind: "tagToggle", index: Number(tagToggle[1]) };

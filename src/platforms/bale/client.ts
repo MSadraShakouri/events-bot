@@ -51,6 +51,21 @@ export class BaleClient {
     }
   }
 
+  /** Re-send a stored Bale file_id as a document. */
+  async sendDocument(chatId: string, fileId: string, caption?: string): Promise<void> {
+    await this.call("sendDocument", { chat_id: chatId, document: fileId, ...(caption ? { caption } : {}) });
+  }
+
+  /** Send fresh bytes as a document (CSV export §17) via multipart FormData. */
+  async sendDocumentData(chatId: string, data: string, filename: string, caption?: string): Promise<void> {
+    const form = new FormData();
+    form.append("chat_id", chatId);
+    form.append("document", new Blob([data], { type: "text/csv;charset=utf-8" }), filename);
+    if (caption) form.append("caption", caption);
+    const res = await fetch(`https://tapi.bale.ai/bot${this.token}/sendDocument`, { method: "POST", body: form });
+    if (!res.ok) throw new Error(`Bale sendDocument failed: ${res.status} ${await res.text()}`);
+  }
+
   async answerCallbackQuery(id: string, text?: string): Promise<void> {
     // Bale rejects duplicate answers; the second call for the same query id
     // fails. Warn on ok:false instead of throwing (Telegram ignores this).

@@ -145,7 +145,7 @@ class FakeStatement {
     }
     if (sql.startsWith("UPDATE applications SET status = CASE WHEN")) {
       // Atomic seat reservation: simulate the in-statement guard.
-      const app = this.db.apps.find((x) => x.id === a[6]);
+      const app = this.db.apps.find((x) => x.id === a[7]);
       if (!app || app.status as string !== "in_progress") return { meta: { changes: 0 } };
       const occupying = this.db.apps.filter((x) => x.event_id === app.event_id && ["submitted", "under_review", "approved", "confirmed"].includes(x.status as string)).length;
       const mode = a[0] as string;

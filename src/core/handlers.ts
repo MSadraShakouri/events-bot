@@ -14,12 +14,14 @@ import { isNumberedField, managedFields, type FormFieldDefinition } from "./form
  */
 
 export const FLOW_PROFILE = "profile_edit";
+export const FLOW_FEEDBACK = "feedback";
 export const FLOW_RECOVERY = "recovery";
 export const FLOW_LINK_ENTER = "link_enter";
 export const FLOW_FORM_BUILDER = "form_builder";
 export const FLOW_EVENT_BUILDER = "event_builder";
 export const FLOW_ORG_BUILDER = "org_builder";
 export const FLOW_DISCOVERY = "discovery";
+export const FLOW_REGISTRATION = "registration";
 
 export const FORM_FIELD_TYPES: Array<[string, string]> = [
   ["short_text", "متن کوتاه"],
@@ -41,6 +43,8 @@ export const btn = (label: string, callbackData: string) => ({ label, callbackDa
 export function profileMenuKeyboard(): OutgoingMessage["keyboard"] {
   return [
     [{ label: fa.editProfile, callbackData: cb.editProfile }],
+    [{ label: fa.myRegs, callbackData: cb.myRegs }],
+    [{ label: fa.inbox, callbackData: cb.inbox }],
     [{ label: fa.myOrgs, callbackData: cb.myOrgs }],
     [{ label: fa.advanced, callbackData: cb.advanced }],
     [{ label: fa.backToMenu, callbackData: cb.menu }],
@@ -75,6 +79,14 @@ export function eventHomeKeyboard(eventId: string, opts: { published?: boolean; 
     [{ label: fa.eventOrgs, callbackData: `${cb.eventOrgs}:${eventId}` }],
     [{ label: fa.eventFaqs, callbackData: `${cb.eventFaqs}:${eventId}` }],
     [{ label: fa.eventCoorgs, callbackData: `${cb.eventCoorgs}:${eventId}` }],
+    [
+      { label: fa.critTitle, callbackData: `${cb.criteria}:${eventId}` },
+      { label: fa.attendTitle, callbackData: `${cb.attList}:${eventId}` },
+    ],
+    [
+      { label: fa.annTitle, callbackData: `${cb.announce}:${eventId}` },
+      { label: fa.csvExportBtn, callbackData: `${cb.csvExport}:${eventId}` },
+    ],
     [
       { label: `📌 ${fa.eventEditTitle}`, callbackData: `${cb.eventEdit}:title:${eventId}` },
       ed("📄", fa.eventEditDesc, "description"),
@@ -523,6 +535,59 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "profileFieldsSave":
     case "fieldTypeValue":
     case "fieldRequired":
+    case "myRegs":
+    case "appStart":
+    case "appNext":
+    case "appReuse":
+    case "appEdit":
+    case "appOpt":
+    case "appMulti":
+    case "appMultiSave":
+    case "appSubmit":
+    case "appBackField":
+    case "appResume":
+    case "appWithdraw":
+    case "appCancelOwn":
+    case "appPay":
+    case "appReview":
+    case "appView":
+    case "appApprove":
+    case "appReject":
+    case "appWait":
+    case "appPromote":
+    case "appHome":
+    case "payVerify":
+    case "payReject":
+    case "refundNext":
+    case "attendYes":
+    case "attendNo":
+    case "attList":
+    case "criteria":
+    case "critAdd":
+    case "critField":
+    case "critHard":
+    case "critPriority":
+    case "critRemove":
+    case "announce":
+    case "annSegment":
+    case "annSend":
+    case "csvExport":
+    case "fbStart":
+    case "fbRate":
+    case "fbAgain":
+    case "fbSkip":
+    case "repsApply":
+    case "repApprove":
+    case "repReject":
+    case "ownerPanel":
+    case "ownerOrg":
+    case "ownerAdmin":
+    case "inbox":
+    case "reminderAsk":
+    case "reminderPref":
+    case "reminderSend":
+    case "noticeSend":
+    case "noticeHold":
       return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.myForms), keyboard: formsKeyboard() }];
     case "unknown":
       return [{ chatId: cq.chatId, text: fa.unknownCommand, keyboard: mainMenuKeyboard() }];

@@ -6,6 +6,8 @@ export interface BotClient {
   sendMessage(msg: OutgoingMessage): Promise<void>;
   editMessageText(chatId: string, messageId: string, text: string, keyboard?: OutgoingMessage["keyboard"], html?: string): Promise<void>;
   answerCallbackQuery(id: string, text?: string): Promise<void>;
+  /** Re-send a file the platform already has by its file_id (§5.1, §17). */
+  sendDocument(chatId: string, fileId: string, caption?: string): Promise<void>;
 }
 
 /** Inline keyboard rows -> Bot API JSON (includes `style` when present). */
@@ -26,6 +28,9 @@ export interface TelegramUpdate {
     chat?: { id: number | string; type?: string };
     from?: { id: number; username?: string; first_name?: string; last_name?: string };
     text?: string;
+    caption?: string;
+    photo?: Array<{ file_id: string; file_unique_id?: string }>;
+    document?: { file_id: string; file_unique_id?: string; file_name?: string; mime_type?: string; file_size?: number };
   };
   callback_query?: {
     id: string;
@@ -93,6 +98,21 @@ export class TelegramClient {
 
   async answerCallbackQuery(id: string, text?: string): Promise<void> {
     await this.call("answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) });
+  }
+
+  /** Re-send a stored Telegram file_id as a document (§5.1 files, §17 CSV bytes via file_id). */
+  async sendDocument(chatId: string, fileId: string, caption?: string): Promise<void> {
+    await this.call("sendDocument", { chat_id: chatId, document: fileId, ...(caption ? { caption } : {}) });
+  }
+
+  /** Send fresh bytes as a document (CSV export §17) via multipart FormData. */
+  async sendDocumentData(chatId: string, data: string, filename: string, caption?: string): Promise<void> {
+    const form = new FormData();
+    form.append("chat_id", chatId);
+    form.append("document", new Blob([data], { type: "text/csv;charset=utf-8" }), filename);
+    if (caption) form.append("caption", caption);
+    const res = await fetch(`https://api.telegram.org/bot${this.token}/sendDocument`, { method: "POST", body: form });
+    if (!res.ok) throw new Error(`Telegram sendDocument failed: ${res.status} ${await res.text()}`);
   }
 }
 

@@ -6,16 +6,18 @@ import { createLinkCode, consumeLinkCode, unlinkAccount } from "./db/link";
 import { createTicket, getTicket, approveTicketMove, rejectTicket } from "./db/tickets";
 import { TelegramClient, mainMenuKeyboard, type BotClient, type TelegramUpdate } from "./platforms/telegram/client";
 import { BaleClient } from "./platforms/bale/client";
-import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, formsKeyboard, fieldTypeKeyboard, formHomeKeyboard, profileFieldPickerKeyboard, FLOW_PROFILE, FLOW_RECOVERY, FLOW_FORM_BUILDER, FLOW_EVENT_BUILDER, FLOW_ORG_BUILDER, FLOW_DISCOVERY, FORM_FIELD_TYPES, eventHomeKeyboard, eventFormsKeyboard, tagFilterKeyboard, eventOrgsKeyboard } from "./core/handlers";
+import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, formsKeyboard, fieldTypeKeyboard, formHomeKeyboard, profileFieldPickerKeyboard, FLOW_PROFILE, FLOW_RECOVERY, FLOW_FORM_BUILDER, FLOW_EVENT_BUILDER, FLOW_ORG_BUILDER, FLOW_DISCOVERY, FLOW_REGISTRATION, FORM_FIELD_TYPES, eventHomeKeyboard, eventFormsKeyboard, tagFilterKeyboard, eventOrgsKeyboard } from "./core/handlers";
 import { isFinishedOrArchived, jalaliToIso, isoToJalali, jalaliPartsNeedConfirmation, normalizeSupportContact, parseJalaliDateTime } from "./core/events";
 import { createEvent, getEventWithAssociations, getOrganizationRole, listEventsForUser, listOrganizations, listOrganizationsForUser, listPublishedEventsByOrganization, listTags, listPendingApprovals, setEventOrganization, updateEvent, publishEvent, unpublishEvent, cancelEvent, setEventHidden, decideAssociation, createOrganization, addOrganizationMember, searchDiscoverableEvents, isEventOperator, listEventCoOrganizers, addEventCoOrganizer, removeEventCoOrganizer, listEventFaqs, addEventFaq, deleteEventFaq, listOrganizationMembers, addOrganizationMemberByActor, removeOrganizationMember, type StoredEventWithAssociations } from "./db/events";
 import { FIELD_BY_KEY, ORDERED_FIELDS, displayValue, canonicalPhone, parseBirthday, toLatinDigits, toPersianDigits } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
 import { createForm, createFormVersion, getFormWithDefinition, listFormsByCreator, listFormsByEvent, updateFormMeta } from "./db/forms";
-import { deleteFormField, managedFields, moveFormField, nextStableKey, validateFormDefinition, type FormDefinition, type FormFieldDefinition, type FormFieldType } from "./core/forms";
+import { deleteFormField, managedFields, moveFormField, nextStableKey, normalizeFormAnswer, validateFormAnswer, validateFormAnswers, validateFormDefinition, visibleFields, type FormDefinition, type FormFieldDefinition, type FormFieldType } from "./core/forms";
 import { durationCoversKeyboard, eventDatesKeyboard, eventDurationKeyboard, fieldListKeyboard, formFieldDeleteKeyboard, formFieldKeyboard, numberedFieldLines } from "./core/handlers";
 import { PLATFORM_LABEL_FA, otherPlatform, type Platform } from "./core/types";
 import type { IncomingCallback, IncomingMessage, OutgoingMessage } from "./core/types";
+import { evaluateEligibility, type AppStatus } from "./core/applications";
+import { getApplication, getOrCreateDraft, getApplicationById, listApplicationsForUser, listApplicationsByEvent, listReviewQueue, saveAnswer, saveReusedAnswer, submitApplication, decideApplication, promoteWaitlisted, withdrawApplication, cancelOwnApplication, addCriterion, listCriteria, removeCriterion, eventSeatInfo, getPayment, submitReceipt, verifyPayment, getRefund, createRefundIfNeeded, advanceRefund, getAttendance, markAttendance, getCommConfig, updateCommConfig, listAttendedUserIds, createAnnouncement, getFeedback, saveFeedback, recordApplicationFile, listApplicationFiles, getProfileForCriteria, type StoredApplication } from "./db/applications";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -454,16 +456,36 @@ async function eventFormsPanel(env: Env, chatId: string, userId: string, eventId
   };
 }
 
-async function eventRegisterPanel(env: Env, chatId: string, eventId: string): Promise<OutgoingMessage | null> {
+async function eventRegisterPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
   const event = await getEventWithAssociations(env.DB, eventId);
   if (!event) return null;
   const forms = await listFormsByEvent(env.DB, eventId);
-  const lines = forms.length ? forms.map((f) => `📝 ${f.title}`).join("\n") : fa.eventFormEmpty;
+  const existing = await getApplication(env.DB, eventId, userId);
+  const rows: OutgoingMessage["keyboard"] = [];
+  if (existing) {
+    rows.push([{ label: `${STATUS_FA[existing.status]} ${STATUS_TEXT[existing.status]}`, callbackData: `${cb.appHome}:${existing.id}` }]);
+  }
+  if (forms.length === 0) {
+    rows.push([{ label: fa.appNoFormYet, callbackData: cb.myRegs }]);
+  } else {
+    for (const f of forms) {
+      if (existing && existing.status === "rejected") {
+        rows.push([{ label: `📝 ${f.title}`, callbackData: `${cb.appStart}:${f.id}` }]);
+      } else if (existing && existing.status !== "in_progress") {
+        rows.push([{ label: `📝 ${f.title}`, callbackData: `${cb.appHome}:${existing.id}` }]);
+      } else {
+        rows.push([{ label: `📝 ${f.title}`, callbackData: `${cb.appStart}:${f.id}` }]);
+      }
+    }
+  }
+  const seats = await eventSeatInfo(env.DB, eventId);
+  const seatLine = fa.appSeatMeter(seats.occupying, seats.mode === "fixed" ? toPersianDigits(String(seats.capacity ?? 0)) : fa.capacityUnlimited);
+  rows.push([{ label: fa.back, callbackData: cb.find }]);
   return {
     chatId,
-    text: fa.crumbLine(fa.crumbFind, `${eventSummaryText(event)}\n\n${lines}\n\n${fa.eventRegisterSoon}`),
-    html: fa.crumbLineHtml(fa.crumbFind, `${eventSummaryHtml(event)}<p>${escHtml(lines)}</p><p>${fa.eventRegisterSoon}</p>`),
-    keyboard: [[{ label: fa.back, callbackData: cb.find }]],
+    text: fa.crumbLine(fa.crumbFind, `${eventSummaryText(event)}\n\n${seatLine}`),
+    html: fa.crumbLineHtml(fa.crumbFind, `${eventSummaryHtml(event)}<p>${escHtml(seatLine)}</p>`),
+    keyboard: rows,
   };
 }
 
@@ -556,6 +578,503 @@ async function orgMembersPanel(env: Env, chatId: string, userId: string, orgId: 
     html: fa.crumbLineHtml(fa.crumbInfo, `<h3>${fa.orgMembers}</h3>${members.map((m) => `<p>${escHtml(`${m.label} — ${m.role === "admin" ? fa.orgRoleAdmin : fa.orgRoleRep}`)}</p>`).join("") || `<p>${escHtml(fa.orgMembersEmpty)}</p>`}`),
     keyboard: rows,
   };
+}
+
+// ============================================================================
+// Registration (§5.2, §7–§10, §16.6, §18) — participant fill wizard,
+// creator review queue, payments (§9), refunds (§9.2), attendance (§18).
+// ============================================================================
+
+const STATUS_FA: Record<AppStatus, string> = {
+  in_progress: "✍️", submitted: "📥", under_review: "🔍", approved: "✅",
+  rejected: "❌", waitlisted: "⏳", confirmed: "🎟️", withdrawn: "↩️", cancelled: "🗑️",
+};
+const STATUS_TEXT: Record<AppStatus, string> = {
+  in_progress: fa.appStatusInProgress, submitted: fa.appStatusSubmitted,
+  under_review: fa.appStatusUnderReview, approved: fa.appStatusApproved,
+  rejected: fa.appStatusRejected, waitlisted: fa.appStatusWaitlisted,
+  confirmed: fa.appStatusConfirmed, withdrawn: fa.appStatusWithdrawn, cancelled: fa.appStatusCancelled,
+};
+
+async function applicantLabel(db: D1Database, userId: string): Promise<string> {
+  const p = await getProfileForCriteria(db, userId);
+  const name = `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim();
+  return name || userId.slice(0, 8);
+}
+
+async function answerLine(field: FormFieldDefinition, value: unknown): Promise<string> {
+  if (value === undefined || value === null || value === "") return "";
+  if (Array.isArray(value)) return `${field.label}: ${value.join("، ")}`;
+  if (field.type === "file") return `${field.label}: 📎`;
+  return `${field.label}: ${String(value)}`;
+}
+
+/** Participant registrations hub (§8): every application grouped by event. */
+async function myRegsPanel(env: Env, chatId: string, userId: string): Promise<OutgoingMessage> {
+  const apps = await listApplicationsForUser(env.DB, userId);
+  const rows: OutgoingMessage["keyboard"] = [];
+  if (apps.length === 0) {
+    return { chatId, text: fa.crumbLine(fa.crumbFind, fa.findEmpty), html: fa.crumbLineHtml(fa.crumbFind, `<p>${fa.findEmpty}</p>`), keyboard: [[{ label: fa.back, callbackData: cb.menu }]] };
+  }
+  for (const a of apps) {
+    const ev = await getEventWithAssociations(env.DB, a.eventId);
+    const title = ev ? escHtml(ev.title) : a.eventId.slice(0, 8);
+    rows.push([{ label: `${STATUS_FA[a.status]} ${title} — ${STATUS_TEXT[a.status]}`, callbackData: `${cb.appHome}:${a.id}` }]);
+  }
+  rows.push([{ label: fa.back, callbackData: cb.menu }]);
+  return { chatId, text: fa.crumbLine(fa.crumbFind, fa.myRegs), html: fa.crumbLineHtml(fa.crumbFind, `<h3>${fa.myRegs}</h3>`), keyboard: rows };
+}
+
+/** Participant-facing application detail (§8.2, §8.3, §9). */
+async function appHomePanel(env: Env, chatId: string, userId: string, appId: string): Promise<OutgoingMessage | null> {
+  const app = await getApplicationById(env.DB, appId);
+  if (!app || app.userId !== userId) return null;
+  const ev = await getEventWithAssociations(env.DB, app.eventId);
+  const payment = await getPayment(env.DB, appId);
+  const refundRow = await getRefund(env.DB, appId);
+  const lines: string[] = [fa.appAlreadyOpen(`${STATUS_FA[app.status]} ${STATUS_TEXT[app.status]}`)];
+  if (app.status === "waitlisted") {
+    const others = await listApplicationsByEvent(env.DB, app.eventId);
+    const pos = others.filter((x) => x.status === "waitlisted" && x.createdAt <= app.createdAt).length;
+    lines.push(fa.appQueuePos(pos));
+  }
+  if (payment) {
+    lines.push(payment.state === "verified" ? fa.appPayVerified : payment.state === "rejected" ? fa.appPayRejected : fa.appPayReceived);
+  }
+  if (refundRow) lines.push(refundRow.state === "completed" ? fa.refundCompleted : fa.refundPending);
+  const rows: OutgoingMessage["keyboard"] = [];
+  if (app.status === "in_progress") rows.push([{ label: fa.appResume, callbackData: `${cb.appResume}:${app.id}` }]);
+  if (ev && (ev.paymentPlacement === "before_review" || ev.paymentPlacement === "after_acceptance") && (app.status === "submitted" || app.status === "approved") && (!payment || payment.state === "rejected")) {
+    rows.push([{ label: fa.appPaySend, callbackData: `${cb.appPay}:${app.id}` }]);
+  }
+  if (["in_progress", "submitted", "under_review", "waitlisted"].includes(app.status)) rows.push([{ label: fa.appWithdraw, callbackData: `${cb.appWithdraw}:${app.id}`, style: "danger" }]);
+  if (["approved", "confirmed"].includes(app.status)) rows.push([{ label: fa.appCancelOwn, callbackData: `${cb.appCancelOwn}:${app.id}`, style: "danger" }]);
+  rows.push([{ label: fa.back, callbackData: cb.myRegs }]);
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbFind, `${ev?.title ?? ""}\n\n${lines.join("\n")}`),
+    html: fa.crumbLineHtml(fa.crumbFind, `<h3>${escHtml(ev?.title ?? "")}</h3>${lines.map((l) => `<p>${escHtml(l)}</p>`).join("")}`),
+    keyboard: rows,
+  };
+}
+
+/** Creator/co-organizer review queue (§8, §16.6): decide on each applicant. */
+async function reviewPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
+  const ev = await eventOperatorPanelGate(env, eventId, userId);
+  if (!ev) return null;
+  const queue = await listReviewQueue(env.DB, eventId);
+  const seats = await eventSeatInfo(env.DB, eventId);
+  const waitlisted = queue.filter((a) => a.status === "waitlisted");
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (const a of queue) {
+    const name = await applicantLabel(env.DB, a.userId);
+    const pay = await getPayment(env.DB, a.id);
+    const marker = pay?.state === "verified" ? " 💳✅" : pay?.state === "receipt_submitted" ? " 💳⏳" : "";
+    rows.push([{ label: `${a.isPriority ? "🎖️ " : ""}${STATUS_FA[a.status]} ${name}${marker}`, callbackData: `${cb.appView}:${a.id}` }]);
+  }
+  if (waitlisted.length > 0) {
+    const nextName = await applicantLabel(env.DB, waitlisted[0]!.userId);
+    rows.push([{ label: fa.promLabel(nextName), callbackData: `${cb.appPromote}:${eventId}` }]);
+  }
+  rows.push([{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]);
+  const header = fa.appSeatMeter(seats.occupying, seats.mode === "fixed" ? toPersianDigits(String(seats.capacity ?? 0)) : fa.capacityUnlimited);
+  const body = queue.length ? header : `${header}\n\n${fa.queueEmpty}`;
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbEvents, `${fa.appReview}\n\n${body}`),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.appReview}</h3><p>${escHtml(body).replace(/\n/g, "</p><p>")}</p>`),
+    keyboard: rows,
+  };
+}
+
+/** Creator view of one application (§8, §9, §18): answers, payment, attendance, refund. */
+async function appViewPanel(env: Env, chatId: string, userId: string, appId: string): Promise<OutgoingMessage | null> {
+  const app = await getApplicationById(env.DB, appId);
+  if (!app) return null;
+  const ev = await eventOperatorPanelGate(env, app.eventId, userId);
+  if (!ev) return null;
+  const form = await getFormWithDefinition(env.DB, app.formId);
+  const files = await listApplicationFiles(env.DB, appId);
+  const payment = await getPayment(env.DB, appId);
+  const refundRow = await getRefund(env.DB, appId);
+  const attendance = await getAttendance(env.DB, appId);
+  const name = await applicantLabel(env.DB, app.userId);
+  const lines: string[] = [`${fa.appViewApplicant(name)}`, `${STATUS_TEXT[app.status]}`];
+  if (app.isPriority) lines.push("🎖️ اولویت");
+  if (form) {
+    for (const f of form.definition.fields) {
+      const line = await answerLine(f, app.answers[f.stableKey]);
+      if (line) lines.push(line);
+    }
+  }
+  if (files.length) lines.push(`📎 ${fa.appFileReceived} (${files.length})`);
+  if (payment) lines.push(`💳 ${payment.state === "verified" ? fa.appPayVerified : payment.state === "rejected" ? fa.appPayRejected : fa.appPayReceived}${payment.transactionRef ? ` — ${payment.transactionRef}` : ""}`);
+  if (refundRow) lines.push(`💸 ${refundRow.state === "completed" ? fa.refundCompleted : fa.refundPending}`);
+  if (attendance) lines.push(attendance === "attended" ? fa.attendYes : fa.attendNo);
+  const rows: OutgoingMessage["keyboard"] = [];
+  if (["submitted", "under_review", "waitlisted"].includes(app.status)) {
+    rows.push([
+      { label: fa.appApprove, callbackData: `${cb.appApprove}:${app.id}`, style: "success" },
+      { label: fa.appReject, callbackData: `${cb.appReject}:${app.id}`, style: "danger" },
+    ]);
+    rows.push([{ label: fa.appWait, callbackData: `${cb.appWait}:${app.id}` }]);
+  }
+  if (payment?.state === "receipt_submitted") {
+    rows.push([
+      { label: fa.appPayVerify, callbackData: `${cb.payVerify}:${app.id}` },
+      { label: fa.appPayReject, callbackData: `${cb.payReject}:${app.id}` },
+    ]);
+  }
+  if (refundRow && refundRow.state !== "completed") {
+    rows.push([{ label: fa.refundNext, callbackData: `${cb.refundNext}:${app.id}` }]);
+  }
+  if (app.status === "confirmed" || app.status === "approved") {
+    rows.push([
+      { label: fa.attendYes, callbackData: `${cb.attendYes}:${app.id}` },
+      { label: fa.attendNo, callbackData: `${cb.attendNo}:${app.id}` },
+    ]);
+  }
+  rows.push([{ label: fa.back, callbackData: `${cb.appReview}:${app.eventId}` }]);
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbEvents, `${fa.appViewTitle}\n\n${lines.join("\n")}`),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.appViewTitle}</h3>${lines.map((l) => `<p>${escHtml(l)}</p>`).join("")}`),
+    keyboard: rows,
+  };
+}
+
+/** Attendance marking list (§18): confirmed/approved applicants only. */
+async function attListPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
+  const ev = await eventOperatorPanelGate(env, eventId, userId);
+  if (!ev) return null;
+  const apps = (await listApplicationsByEvent(env.DB, eventId)).filter((a) => a.status === "confirmed" || a.status === "approved");
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (const a of apps) {
+    const name = await applicantLabel(env.DB, a.userId);
+    const attendance = await getAttendance(env.DB, a.id);
+    rows.push([
+      { label: `${name}${attendance === "attended" ? " ✅" : attendance === "absent" ? " ❌" : ""}`, callbackData: `${cb.attList}:${eventId}` },
+      { label: fa.attendYes, callbackData: `${cb.attendYes}:${a.id}` },
+      { label: fa.attendNo, callbackData: `${cb.attendNo}:${a.id}` },
+    ]);
+  }
+  rows.push([{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]);
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbEvents, fa.attendTitle),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.attendTitle}</h3>`),
+    keyboard: rows,
+  };
+}
+
+/** Criteria editor (§7): hard filters + priorities over profile fields. */
+async function criteriaPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
+  const ev = await eventOperatorPanelGate(env, eventId, userId);
+  if (!ev) return null;
+  const criteria = await listCriteria(env.DB, eventId);
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (const c of criteria) {
+    const fieldLabel = FIELD_BY_KEY.get(c.profileFieldKey)?.labelFa ?? c.profileFieldKey;
+    rows.push([
+      { label: `${c.kind === "hard" ? "⛔" : "🎖️"} ${fieldLabel}: ${c.values.join("، ")}`, callbackData: `${cb.criteria}:${eventId}` },
+      { label: fa.critRemove, callbackData: `${cb.critRemove}:${c.id}`, style: "danger" },
+    ]);
+  }
+  rows.push([{ label: fa.critAdd, callbackData: cb.critAdd }]);
+  rows.push([{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]);
+  const body = criteria.length ? `${fa.critTitle}` : fa.critEmpty;
+  return {
+    chatId,
+    text: fa.crumbLine(fa.crumbEvents, body),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.critTitle}</h3><p>${escHtml(body)}</p>`),
+    keyboard: rows,
+  };
+}
+
+// --- Registration fill wizard (§5.2) -------------------------------------------
+
+interface RegFlowCtx { appId: string; formId: string; eventId: string; idx: number; multiSelected?: string[]; craft?: string }
+
+async function regLoad(env: Env, ctx: RegFlowCtx): Promise<{ app: StoredApplication; form: NonNullable<Awaited<ReturnType<typeof getFormWithDefinition>>>; fields: FormFieldDefinition[] } | null> {
+  const app = await getApplicationById(env.DB, ctx.appId);
+  const form = await getFormWithDefinition(env.DB, ctx.formId);
+  if (!app || !form) return null;
+  const flat: Record<string, unknown> = app.answers;
+  const fields = visibleFields(form.definition, flat);
+  return { app, form, fields };
+}
+
+async function regSaveFlow(env: Env, userId: string, platform: Platform, ctx: RegFlowCtx, step: string): Promise<void> {
+  await saveFlow(env.DB, userId, platform, { flow: FLOW_REGISTRATION, step, context: { appId: ctx.appId, formId: ctx.formId, eventId: ctx.eventId, idx: ctx.idx, multiSelected: ctx.multiSelected ?? [] } });
+}
+
+/** Render the field at ctx.idx (or the summary when past the end). */
+async function regShowField(env: Env, client: BotClient, chatId: string, userId: string, platform: Platform, ctx: RegFlowCtx): Promise<void> {
+  const loaded = await regLoad(env, ctx);
+  if (!loaded) return;
+  const { form, fields, app } = loaded;
+  const profile = await getProfile(env.DB, userId);
+  if (ctx.idx >= fields.length) {
+    // Summary step (§8.1: application vs final registration must be clear).
+    await regSaveFlow(env, userId, platform, ctx, "summary");
+    const lines: string[] = [];
+    for (const f of fields) {
+      const line = await answerLine(f, app.answers[f.stableKey]);
+      if (line) lines.push(line);
+    }
+    await client.sendMessage({
+      chatId,
+      text: fa.crumbLine(fa.crumbFind, `${fa.appSummaryTitle}\n\n${lines.join("\n") || fa.eventFormsEmpty}\n\n${fa.appSummaryHint}`),
+      html: fa.crumbLineHtml(fa.crumbFind, `<h3>${fa.appSummaryTitle}</h3>${lines.map((l) => `<p>${escHtml(l)}</p>`).join("")}<p>${fa.appSummaryHint}</p>`),
+      keyboard: [
+        [{ label: fa.appSummarySubmit, callbackData: cb.appSubmit, style: "success" }],
+        [{ label: fa.appBackField, callbackData: cb.appBackField }, { label: fa.appSaveExit, callbackData: cb.myRegs }],
+      ],
+    });
+    return;
+  }
+  const field = fields[ctx.idx]!;
+  const counter = `${fa.appQuestionOf(toPersianDigits(String(ctx.idx + 1)), String(fields.length))}${field.required ? ` (${fa.requiredYes})` : ""}`;
+  const base = { chatId, text: fa.crumbLine(fa.crumbFind, `${form.title}\n\n${counter}\n\n`), html: "" };
+  const backRow = [{ label: fa.appBackField, callbackData: cb.appBackField }, { label: fa.appSaveExit, callbackData: cb.myRegs }];
+  if (field.type === "info" || field.type === "heading") {
+    await regSaveFlow(env, userId, platform, ctx, "fill");
+    await client.sendMessage({
+      ...base,
+      text: fa.crumbLine(fa.crumbFind, `${form.title}\n\n${counter}\n\n${field.label}`),
+      html: fa.crumbLineHtml(fa.crumbFind, `<h3>${escHtml(form.title)}</h3><p>${escHtml(counter)}</p><p>${escHtml(field.label)}</p>`),
+      keyboard: [[{ label: fa.appNext, callbackData: cb.appNext }], backRow],
+    });
+    return;
+  }
+  if (field.type === "profile_field" && field.profileFieldKey) {
+    const saved = profile[field.profileFieldKey];
+    if (saved) {
+      await regSaveFlow(env, userId, platform, ctx, "fill");
+      await client.sendMessage({
+        ...base,
+        text: fa.crumbLine(fa.crumbFind, `${form.title}\n\n${counter}\n\n${field.label}:\n\n${fa.appReuseSaved(saved)}`),
+        html: fa.crumbLineHtml(fa.crumbFind, `<h3>${escHtml(form.title)}</h3><p>${escHtml(counter)}</p><p>${escHtml(field.label)}</p><p>${escHtml(fa.appReuseSaved(saved))}</p>`),
+        keyboard: [
+          [{ label: fa.appUseSaved, callbackData: cb.appReuse, style: "success" }, { label: fa.appEditValue, callbackData: cb.appEdit }],
+          backRow,
+        ],
+      });
+      return;
+    }
+  }
+  if (field.type === "yes_no" || field.type === "single_choice") {
+    const options = field.type === "yes_no" ? ["yes", "no"] : field.options ?? [];
+    await regSaveFlow(env, userId, platform, ctx, "fill");
+    const current = app.answers[field.stableKey];
+    const rows: OutgoingMessage["keyboard"] = options.map((opt, i) => [{
+      label: `${current === opt ? "✅ " : ""}${field.type === "yes_no" ? (opt === "yes" ? "بله" : "خیر") : opt}`,
+      callbackData: `${cb.appOpt}:${i}`,
+    }]);
+    rows.push(backRow);
+    await client.sendMessage({
+      ...base,
+      text: fa.crumbLine(fa.crumbFind, `${form.title}\n\n${counter}\n\n${field.label}:`),
+      html: fa.crumbLineHtml(fa.crumbFind, `<h3>${escHtml(form.title)}</h3><p>${escHtml(counter)}</p><p>${escHtml(field.label)}</p>`),
+      keyboard: rows,
+    });
+    return;
+  }
+  if (field.type === "multiple_choice") {
+    const selected = Array.isArray(ctx.multiSelected) ? ctx.multiSelected : (Array.isArray(app.answers[field.stableKey]) ? (app.answers[field.stableKey] as string[]) : []);
+    await regSaveFlow(env, userId, platform, { ...ctx, multiSelected: selected }, "fill");
+    const rows: OutgoingMessage["keyboard"] = (field.options ?? []).map((opt, i) => [{
+      label: `${selected.includes(opt) ? "✅ " : "❌ "}${opt}`,
+      callbackData: `${cb.appMulti}:${i}`,
+    }]);
+    rows.push([{ label: fa.appMultiSave, callbackData: cb.appMultiSave, style: "success" }], backRow);
+    await client.sendMessage({
+      ...base,
+      text: fa.crumbLine(fa.crumbFind, `${form.title}\n\n${counter}\n\n${field.label}:\n\n${fa.appMultiHint}`),
+      html: fa.crumbLineHtml(fa.crumbFind, `<h3>${escHtml(form.title)}</h3><p>${escHtml(counter)}</p><p>${escHtml(field.label)}</p><p>${fa.appMultiHint}</p>`),
+      keyboard: rows,
+    });
+    return;
+  }
+  if (field.type === "file") {
+    await regSaveFlow(env, userId, platform, ctx, "await_file");
+    await client.sendMessage({
+      ...base,
+      text: fa.crumbLine(fa.crumbFind, `${form.title}\n\n${counter}\n\n${field.label}:\n\n${fa.appAskFile}`),
+      html: fa.crumbLineHtml(fa.crumbFind, `<h3>${escHtml(form.title)}</h3><p>${escHtml(counter)}</p><p>${escHtml(field.label)}</p><p>${fa.appAskFile}</p>`),
+      keyboard: [backRow],
+    });
+    return;
+  }
+  // Free-text answer types (short/long/number/date/phone/profile-missing).
+  await regSaveFlow(env, userId, platform, ctx, "await_text");
+  await client.sendMessage({
+    ...base,
+    text: fa.crumbLine(fa.crumbFind, `${form.title}\n\n${counter}\n\n${field.label}:`),
+    html: fa.crumbLineHtml(fa.crumbFind, `<h3>${escHtml(form.title)}</h3><p>${escHtml(counter)}</p><p>${escHtml(field.label)}</p>`),
+    keyboard: [backRow],
+  });
+}
+
+async function regAdvance(env: Env, client: BotClient, chatId: string, userId: string, platform: Platform, ctx: RegFlowCtx): Promise<void> {
+  await regShowField(env, client, chatId, userId, platform, { ...ctx, idx: ctx.idx + 1 });
+}
+
+async function regFinish(env: Env, client: BotClient, chatId: string, userId: string, platform: Platform, ctx: RegFlowCtx): Promise<void> {
+  const loaded = await regLoad(env, ctx);
+  if (!loaded) return;
+  const { app, fields } = loaded;
+  const profile = await getProfile(env.DB, userId);
+  const flat: Record<string, string> = {};
+  for (const [k, v] of Object.entries(app.answers)) flat[k] = Array.isArray(v) ? JSON.stringify(v) : String(v ?? "");
+  const errors = validateFormAnswers(loaded.form.definition, flat, profile);
+  const first = Object.values(errors)[0];
+  if (first) {
+    await client.sendMessage({ chatId, text: first, keyboard: [[{ label: fa.appBackField, callbackData: cb.appBackField }]] });
+    return;
+  }
+  // Eligibility (§7): hard filters may block; priority only flags.
+  const criteria = await listCriteria(env.DB, app.eventId);
+  const eligibility = evaluateEligibility(profile, criteria);
+  if (eligibility.hardBlocked) {
+    const labels = eligibility.blockedReasons.map((k) => FIELD_BY_KEY.get(k)?.labelFa ?? k).join("، ");
+    await client.sendMessage({ chatId, text: `${fa.appHardBlocked}\n${fa.appHardBlockedFields(labels)}`, keyboard: [[{ label: fa.back, callbackData: cb.find }]] });
+    return;
+  }
+  // Submit atomically reserves the seat (§10) and stores the priority flag (§7).
+  const result = await submitApplication(env.DB, app.id, loaded.form.definition, profile, eligibility.isPriority).catch(async (err) => {
+    await client.sendMessage({ chatId, text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: cb.myRegs }]] });
+    return null;
+  });
+  await clearFlow(env.DB, userId, platform);
+  if (!result) return;
+  const ev = await getEventWithAssociations(env.DB, app.eventId);
+  const outcome = result.status === "submitted" ? fa.appSubmitted : fa.appWaitlisted;
+  // Payment before review (§9): ask for the receipt right away.
+  if (ev && ev.paymentPlacement === "before_review" && result.status === "submitted") {
+    const cfg = await getCommConfig(env.DB, app.eventId);
+    await saveFlow(env.DB, userId, platform, { flow: FLOW_REGISTRATION, step: "await_receipt", context: { appId: app.id, eventId: app.eventId } });
+    await client.sendMessage({
+      chatId,
+      text: fa.crumbLine(fa.crumbFind, `${outcome}\n\n${fa.appPaymentNeeded}\n${cfg.paymentAmountText ?? ""}\n${cfg.paymentDestination ?? ""}\n${cfg.paymentInstructions ?? ""}\n\n${fa.appPayAsk}\n${fa.appPayRef}`),
+      html: fa.crumbLineHtml(fa.crumbFind, `<h3>${fa.appPaymentNeeded}</h3><p>${escHtml(outcome)}</p><p>${escHtml(cfg.paymentAmountText ?? "")}</p><p>${escHtml(cfg.paymentDestination ?? "")}</p><p>${escHtml(cfg.paymentInstructions ?? "")}</p><p>${fa.appPayAsk}</p>`),
+      keyboard: [[{ label: fa.back, callbackData: cb.myRegs }]],
+    });
+    return;
+  }
+  await client.sendMessage({
+    chatId,
+    text: fa.crumbLine(fa.crumbFind, outcome),
+    html: fa.crumbLineHtml(fa.crumbFind, `<p>${escHtml(outcome)}</p>`),
+    keyboard: [[{ label: fa.myRegs, callbackData: cb.myRegs }]],
+  });
+  await notifyCreatorOfApplication(env, app, result.status);
+}
+
+/** Creator DM hook: new submitted/waitlisted application (+outcome-notice pref ask, §12). */
+async function notifyCreatorOfApplication(env: Env, app: { id: string; eventId: string; userId: string }, status: string): Promise<void> {
+  const ev = await getEventWithAssociations(env.DB, app.eventId);
+  if (!ev) return;
+  const name = await applicantLabel(env.DB, app.userId);
+  const text = `${fa.appViewApplicant(name)} — ${STATUS_TEXT[(status as AppStatus)] ?? status}`;
+  for (const actorId of [ev.creatorUserId]) {
+    const uid = await getPlatformUid(env.DB, actorId, "telegram").catch(() => null);
+    if (!uid) continue;
+    const c = makeClient(env, "telegram");
+    if (c) await c.sendMessage({ chatId: uid, text: `${ev.title}\n\n${text}`, keyboard: [[{ label: fa.appView, callbackData: `${cb.appView}:${app.id}` }]] }).catch(() => undefined);
+  }
+}
+
+/** DM the applicant about a review decision (§8.2, §12). Pref handling lands with messaging. */
+async function notifyApplicantDecision(env: Env, app: StoredApplication): Promise<void> {
+  const uid = await getPlatformUid(env.DB, app.userId, "telegram").catch(() => null);
+  const ev = await getEventWithAssociations(env.DB, app.eventId);
+  const decisionText = app.status === "approved" ? fa.statusApprovedToast : app.status === "rejected" ? fa.statusRejectedToast : app.status === "waitlisted" ? fa.statusWaitlistedToast : app.status === "confirmed" ? fa.statusConfirmedToast : "";
+  const msg = `${ev?.title ?? ""}\n\n${decisionText}${app.decisionNote ? `\n${app.decisionNote}` : ""}`;
+  if (uid) {
+    const c = makeClient(env, "telegram");
+    if (c) {
+      if (app.status === "approved" && ev && ev.paymentPlacement === "after_acceptance") {
+        const cfg = await getCommConfig(env.DB, app.eventId);
+        await c.sendMessage({ chatId: uid, text: `${msg}\n\n${fa.appPaymentNeeded}\n${cfg.paymentAmountText ?? ""}\n${cfg.paymentDestination ?? ""}\n${cfg.paymentInstructions ?? ""}`, keyboard: [[{ label: fa.appPaySend, callbackData: `${cb.appPay}:${app.id}` }]] }).catch(() => undefined);
+        return;
+      }
+      await c.sendMessage({ chatId: uid, text: msg, keyboard: [[{ label: fa.myRegs, callbackData: cb.myRegs }]] }).catch(() => undefined);
+    }
+  }
+  // Bale fallback: try the linked Bale account on the other platform.
+  const baleUid = await getPlatformUid(env.DB, app.userId, "bale").catch(() => null);
+  if (baleUid) {
+    const b = makeClient(env, "bale");
+    if (b) await b.sendMessage({ chatId: baleUid, text: msg, keyboard: [[{ label: fa.myRegs, callbackData: cb.myRegs }]] }).catch(() => undefined);
+  }
+}
+
+/** DM the applicant about a payment verification outcome (§9, §12). */
+async function notifyApplicantPayment(env: Env, app: StoredApplication, ok: boolean): Promise<void> {
+  const uid = await getPlatformUid(env.DB, app.userId, "telegram").catch(() => null);
+  const text = ok ? fa.appPayVerified : fa.appPayRejected;
+  if (uid) {
+    const c = makeClient(env, "telegram");
+    if (c) await c.sendMessage({ chatId: uid, text, keyboard: [[{ label: fa.myRegs, callbackData: cb.myRegs }]] }).catch(() => undefined);
+  }
+  const baleUid = await getPlatformUid(env.DB, app.userId, "bale").catch(() => null);
+  if (baleUid) {
+    const b = makeClient(env, "bale");
+    if (b) await b.sendMessage({ chatId: baleUid, text, keyboard: [[{ label: fa.myRegs, callbackData: cb.myRegs }]] }).catch(() => undefined);
+  }
+}
+
+async function advanceRegistration(
+  env: Env, client: BotClient, incoming: IncomingMessage, userId: string,
+  flow: { step: string; context: Record<string, unknown> },
+): Promise<boolean> {
+  const ctx = flow.context as unknown as RegFlowCtx;
+  if (!ctx.appId || !ctx.formId) return false;
+  const loaded = await regLoad(env, ctx);
+  if (!loaded) return false;
+  const field = loaded.fields[ctx.idx];
+  const chatId = incoming.chatId;
+  const platform = incoming.platform;
+
+  if (flow.step === "await_receipt") {
+    if (!incoming.file) {
+      await client.sendMessage({ chatId, text: fa.appPayAsk, keyboard: [[{ label: fa.back, callbackData: cb.myRegs }]] });
+      return true;
+    }
+    await submitReceipt(env.DB, ctx.appId, incoming.file.fileId, platform);
+    await clearFlow(env.DB, userId, platform);
+    await client.sendMessage({ chatId, text: fa.appPayReceived, keyboard: [[{ label: fa.myRegs, callbackData: cb.myRegs }]] });
+    return true;
+  }
+  if (flow.step === "await_file") {
+    if (!field || field.type !== "file") return false;
+    if (!incoming.file) {
+      await client.sendMessage({ chatId, text: fa.appAskFile, keyboard: [[{ label: fa.appBackField, callbackData: cb.appBackField }]] });
+      return true;
+    }
+    await recordApplicationFile(env.DB, ctx.appId, field.stableKey, platform, incoming.file.fileId, incoming.file.fileName, incoming.file.mimeType, incoming.file.fileSize);
+    await saveAnswer(env.DB, ctx.appId, field.stableKey, incoming.file.fileId);
+    await client.sendMessage({ chatId, text: fa.appFileReceived, keyboard: [[{ label: fa.appNext, callbackData: cb.appNext }]] });
+    await regAdvance(env, client, chatId, userId, platform, ctx);
+    return true;
+  }
+  if (flow.step === "await_text") {
+    if (!field) return false;
+    const raw = incoming.text.trim();
+    const profile = await getProfile(env.DB, userId);
+    const err = validateFormAnswer(field, raw, profile);
+    if (err) {
+      await client.sendMessage({ chatId, text: err, keyboard: [[{ label: fa.appBackField, callbackData: cb.appBackField }]] });
+      return true;
+    }
+    const value = normalizeFormAnswer(field, raw, profile);
+    const profileKey = field.type === "profile_field" ? field.profileFieldKey : undefined;
+    await saveAnswer(env.DB, ctx.appId, field.stableKey, value, profileKey, profile);
+    await regAdvance(env, client, chatId, userId, platform, ctx);
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -810,6 +1329,27 @@ async function advanceFormBuilder(
     return true;
   }
 
+  if (flow.step === "await_crit_values") {
+    const eventId = typeof context.eventId === "string" ? context.eventId : undefined;
+    const kind = typeof context.kind === "string" ? context.kind : undefined;
+    const fieldKey = typeof context.fieldKey === "string" ? context.fieldKey : undefined;
+    if (!eventId || (kind !== "hard" && kind !== "priority") || !fieldKey) return false;
+    const values = text.split(/[,،]/).map((v) => v.trim()).filter(Boolean).slice(0, 20);
+    if (values.length === 0) {
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.critAskValues, keyboard: [[{ label: fa.back, callbackData: `${cb.criteria}:${eventId}` }]] });
+      return true;
+    }
+    const added = await addCriterion(env.DB, eventId, userId, fieldKey, kind, values).then(() => true).catch(async (err) => {
+      await client.sendMessage({ chatId: incoming.chatId, text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: `${cb.criteria}:${eventId}` }]] });
+      return false;
+    });
+    if (!added) return false;
+    await clearFlow(env.DB, userId, incoming.platform);
+    const panel = await criteriaPanel(env, incoming.chatId, userId, eventId);
+    if (panel) await client.sendMessage({ chatId: incoming.chatId, text: `${fa.critAdded}\n\n${panel.text}`, html: panel.html, keyboard: panel.keyboard });
+    return true;
+  }
+
   if (flow.step === "await_meta_title" || flow.step === "await_meta_intro" || flow.step === "await_meta_outro") {
     const formId = typeof context.formId === "string" ? context.formId : undefined;
     const which = flow.step === "await_meta_title" ? "title" : flow.step === "await_meta_intro" ? "intro" : "outro";
@@ -917,14 +1457,17 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
 
   const msg = update.message;
   if (msg?.chat?.id !== undefined && msg.from) {
+    const fileDoc = msg.document ?? msg.photo?.at(-1);
     const incoming: IncomingMessage = {
       platform,
       platformUserId: String(msg.from.id),
       chatId: String(msg.chat.id),
-      text: msg.text ?? "",
+      text: msg.text ?? msg.caption ?? "",
       username: msg.from.username,
       firstName: msg.from.first_name,
       lastName: msg.from.last_name,
+      senderName: [msg.from.first_name, msg.from.last_name].filter(Boolean).join(" ") || undefined,
+      ...(fileDoc ? { file: { fileId: fileDoc.file_id, fileName: msg.document?.file_name, mimeType: msg.document?.mime_type, fileSize: msg.document?.file_size } } : {}),
     };
     const text = incoming.text.trim();
 
@@ -948,6 +1491,9 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     const userId = user.id;
     const flow = await getFlow(env.DB, userId, platform);
 
+    if (flow?.flow === FLOW_REGISTRATION && !text.startsWith("/")) {
+      if (await advanceRegistration(env, client, incoming, userId, flow)) return;
+    }
     if (flow?.flow === FLOW_FORM_BUILDER && !text.startsWith("/")) {
       if (await advanceFormBuilder(env, client, incoming, userId, flow)) return;
     }
@@ -1205,7 +1751,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "eventRegister") {
-      const panel = await eventRegisterPanel(env, chatId, parsed.eventId);
+      const panel = await eventRegisterPanel(env, chatId, userId, parsed.eventId);
       if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.findEmpty, keyboard: [[{ label: fa.back, callbackData: cb.find }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
       await answer();
       return;
@@ -2079,6 +2625,281 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "info") {
       await editOrSend(client, chatId, messageId, await profilePanel(env, chatId, userId));
+      await answer();
+      return;
+    }
+
+    // --- Registration callbacks (Phase 4) ---
+    if (parsed.kind === "myRegs") {
+      await editOrSend(client, chatId, messageId, await myRegsPanel(env, chatId, userId));
+      await answer();
+      return;
+    }
+    if (parsed.kind === "appStart") {
+      const form = await getFormWithDefinition(env.DB, parsed.formId);
+      if (!form) { await editOrSend(client, chatId, messageId, { text: fa.eventFormsEmpty, keyboard: [[{ label: fa.back, callbackData: cb.find }]] }); await answer(); return; }
+      const eventId = form.eventId;
+      if (!eventId) { await editOrSend(client, chatId, messageId, { text: fa.appNoFormYet, keyboard: [[{ label: fa.back, callbackData: cb.find }]] }); await answer(); return; }
+      // Eligibility gate before filling (§7): hard criteria block.
+      const profile = await getProfile(env.DB, userId);
+      const criteria = await listCriteria(env.DB, eventId);
+      const eligibility = evaluateEligibility(profile, criteria);
+      if (eligibility.hardBlocked) {
+        const labels = eligibility.blockedReasons.map((k) => FIELD_BY_KEY.get(k)?.labelFa ?? k).join("، ");
+        await editOrSend(client, chatId, messageId, { text: `${fa.appHardBlocked}\n${fa.appHardBlockedFields(labels)}`, keyboard: [[{ label: fa.back, callbackData: cb.find }]] });
+        await answer();
+        return;
+      }
+      const app = await getOrCreateDraft(env.DB, eventId, form.id, form.versionId, userId);
+      const ctx: RegFlowCtx = { appId: app.id, formId: form.id, eventId, idx: 0 };
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_REGISTRATION, step: "fill", context: { appId: ctx.appId, formId: ctx.formId, eventId: ctx.eventId, idx: 0, multiSelected: [] } });
+      await regShowField(env, client, chatId, userId, platform, ctx);
+      await answer();
+      return;
+    }
+    if (parsed.kind === "appResume") {
+      const app = await getApplicationById(env.DB, parsed.applicationId);
+      if (app && app.userId === userId && app.status === "in_progress") {
+        const ctx: RegFlowCtx = { appId: app.id, formId: app.formId, eventId: app.eventId, idx: 0 };
+        const loaded = await regLoad(env, ctx);
+        const firstOpen = loaded ? loaded.fields.findIndex((f) => app.answers[f.stableKey] === undefined) : -1;
+        ctx.idx = firstOpen < 0 ? loaded!.fields.length : firstOpen;
+        await regShowField(env, client, chatId, userId, platform, ctx);
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "appNext" || parsed.kind === "appBackField" || parsed.kind === "appReuse" || parsed.kind === "appEdit" || parsed.kind === "appOpt" || parsed.kind === "appMulti" || parsed.kind === "appMultiSave" || parsed.kind === "appSubmit") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const ctx = flow?.context as RegFlowCtx | undefined;
+      if (ctx?.appId && flow?.flow === FLOW_REGISTRATION) {
+        if (parsed.kind === "appNext") {
+          await regAdvance(env, client, chatId, userId, platform, ctx);
+        } else if (parsed.kind === "appBackField") {
+          await regShowField(env, client, chatId, userId, platform, { ...ctx, idx: Math.max(0, ctx.idx - 1) });
+        } else if (parsed.kind === "appReuse") {
+          const loaded = await regLoad(env, ctx);
+          const field = loaded?.fields[ctx.idx];
+          if (field?.profileFieldKey) {
+            const profile = await getProfile(env.DB, userId);
+            const saved = profile[field.profileFieldKey];
+            if (saved) await saveReusedAnswer(env.DB, ctx.appId, field.stableKey, saved);
+          }
+          await regAdvance(env, client, chatId, userId, platform, ctx);
+        } else if (parsed.kind === "appEdit" || parsed.kind === "appOpt" || parsed.kind === "appMulti" || parsed.kind === "appMultiSave") {
+          const loaded = await regLoad(env, ctx);
+          const field = loaded?.fields[ctx.idx];
+          if (!field) { await answer(); return; }
+          if (parsed.kind === "appOpt") {
+            const options = field.type === "yes_no" ? ["yes", "no"] : field.options ?? [];
+            const value = options[parsed.index];
+            if (value !== undefined) {
+              await saveAnswer(env.DB, ctx.appId, field.stableKey, value);
+              await regAdvance(env, client, chatId, userId, platform, { ...ctx, multiSelected: [] });
+            }
+          } else if (parsed.kind === "appMulti") {
+            const options = field.options ?? [];
+            const value = options[parsed.index];
+            if (value !== undefined) {
+              const current = Array.isArray(flow.context.multiSelected) ? [...(flow.context.multiSelected as string[])] : (Array.isArray(loaded?.app.answers[field.stableKey]) ? [...(loaded!.app.answers[field.stableKey] as string[])] : []);
+              const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
+              await regShowField(env, client, chatId, userId, platform, { ...ctx, multiSelected: next });
+            }
+          } else if (parsed.kind === "appMultiSave") {
+            const selected = Array.isArray(flow.context.multiSelected) ? (flow.context.multiSelected as string[]) : [];
+            if (field.required && selected.length === 0) {
+              await client.sendMessage({ chatId, text: `پاسخ «${field.label}» الزامی است.`, keyboard: [[{ label: fa.appBackField, callbackData: cb.appBackField }]] });
+            } else {
+              await saveAnswer(env.DB, ctx.appId, field.stableKey, selected);
+              await regAdvance(env, client, chatId, userId, platform, { ...ctx, multiSelected: [] });
+            }
+          } else if (parsed.kind === "appEdit") {
+            await saveFlow(env.DB, userId, platform, { flow: FLOW_REGISTRATION, step: "await_text", context: { appId: ctx.appId, formId: ctx.formId, eventId: ctx.eventId, idx: ctx.idx } });
+            await client.sendMessage({ chatId, text: fa.crumbLine(fa.crumbFind, `${field.label}:`), keyboard: [[{ label: fa.appBackField, callbackData: cb.appBackField }]] });
+          }
+        } else if (parsed.kind === "appSubmit") {
+          await regFinish(env, client, chatId, userId, platform, ctx);
+        }
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "appHome") {
+      const panel = await appHomePanel(env, chatId, userId, parsed.applicationId);
+      if (panel) await editOrSend(client, chatId, messageId, panel);
+      await answer();
+      return;
+    }
+    if (parsed.kind === "appWithdraw") {
+      const app = await getApplicationById(env.DB, parsed.applicationId);
+      if (app && app.userId === userId) {
+        const updated = await withdrawApplication(env.DB, app.id, userId).catch(() => null);
+        const panel = await appHomePanel(env, chatId, userId, app.id);
+        if (panel) { toastText = updated ? fa.appWithdrawn : null; await editOrSend(client, chatId, messageId, panel); }
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "appCancelOwn") {
+      const app = await getApplicationById(env.DB, parsed.applicationId);
+      if (app && app.userId === userId) {
+        const updated = await cancelOwnApplication(env.DB, app.id, userId).catch(() => null);
+        if (updated) {
+          // Shared refund-eligibility check (§9.2) — same as event cancellation.
+          const cfg = await getCommConfig(env.DB, app.eventId);
+          const ev = await getEventWithAssociations(env.DB, app.eventId);
+          const confirmedCount = ev ? (await listApplicationsByEvent(env.DB, app.eventId)).filter((a) => a.status === "confirmed").length : 0;
+          const { refundEligible } = await import("./core/applications");
+          const eligible = refundEligible(cfg.refundRule, cfg.refundThreshold, confirmedCount);
+          const profile = await getProfile(env.DB, userId);
+          const needsRefund = await createRefundIfNeeded(env.DB, app.id, eligible, profile.bank_card_number ?? null);
+          toastText = needsRefund ? fa.appCancelledOwn + " " + fa.refundPending : fa.appCancelledOwn;
+        }
+        const panel = await appHomePanel(env, chatId, userId, app.id);
+        if (panel) await editOrSend(client, chatId, messageId, panel);
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "appPay") {
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_REGISTRATION, step: "await_receipt", context: { appId: parsed.applicationId, formId: "", eventId: "", idx: 0 } });
+      await editOrSend(client, chatId, messageId, { text: fa.appPayAsk, keyboard: [[{ label: fa.back, callbackData: `${cb.appHome}:${parsed.applicationId}` }]] });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "appReview") {
+      const panel = await reviewPanel(env, chatId, userId, parsed.eventId);
+      if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "appView") {
+      const panel = await appViewPanel(env, chatId, userId, parsed.applicationId);
+      if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "appApprove" || parsed.kind === "appReject" || parsed.kind === "appWait") {
+      const decision = parsed.kind === "appApprove" ? "approved" : parsed.kind === "appReject" ? "rejected" : "waitlisted";
+      const app = await getApplicationById(env.DB, parsed.applicationId);
+      const decided = app ? await decideApplication(env.DB, app.id, decision, userId).catch(() => null) : null;
+      if (decided) {
+        toastText = fa.appDecided;
+        await notifyApplicantDecision(env, decided);
+        const panel = await appViewPanel(env, chatId, userId, decided.id);
+        if (panel) await editOrSend(client, chatId, messageId, panel);
+      } else {
+        await editOrSend(client, chatId, messageId, { text: fa.appNeedsDecision, keyboard: [[{ label: fa.back, callbackData: `${cb.appReview}:${app?.eventId ?? ""}` }]] });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "appPromote") {
+      // §10: the creator decides who is invited; never auto-promote silently.
+      const queue = await listReviewQueue(env.DB, parsed.eventId);
+      const head = queue.find((a) => a.status === "waitlisted") ?? null;
+      if (head) {
+        const promoted = await promoteWaitlisted(env.DB, head.id, userId).catch(() => null);
+        if (promoted) {
+          toastText = fa.appDecided;
+          await notifyApplicantDecision(env, promoted);
+        }
+      }
+      const panel = await reviewPanel(env, chatId, userId, parsed.eventId);
+      if (panel) await editOrSend(client, chatId, messageId, panel);
+      await answer();
+      return;
+    }
+    if (parsed.kind === "payVerify" || parsed.kind === "payReject") {
+      const ok = parsed.kind === "payVerify";
+      await verifyPayment(env.DB, parsed.applicationId, userId, ok).catch(() => null);
+      toastText = ok ? fa.appPayVerified : fa.appPayRejected;
+      const app = await getApplicationById(env.DB, parsed.applicationId);
+      if (app) await notifyApplicantPayment(env, app, ok);
+      const panel = await appViewPanel(env, chatId, userId, parsed.applicationId);
+      if (panel) await editOrSend(client, chatId, messageId, panel);
+      await answer();
+      return;
+    }
+    if (parsed.kind === "refundNext") {
+      const refund = await getRefund(env.DB, parsed.applicationId);
+      if (refund && refund.state !== "completed") {
+        await advanceRefund(env.DB, parsed.applicationId, userId, refund.state === "pending" ? "processing" : "completed").catch(() => null);
+      }
+      const panel = await appViewPanel(env, chatId, userId, parsed.applicationId);
+      if (panel) await editOrSend(client, chatId, messageId, panel);
+      await answer();
+      return;
+    }
+    if (parsed.kind === "attendYes" || parsed.kind === "attendNo") {
+      await markAttendance(env.DB, parsed.applicationId, userId, parsed.kind === "attendYes" ? "attended" : "absent").catch(() => null);
+      const app = await getApplicationById(env.DB, parsed.applicationId);
+      const panel = app ? await attListPanel(env, chatId, userId, app.eventId) : null;
+      if (panel) await editOrSend(client, chatId, messageId, panel);
+      await answer();
+      return;
+    }
+    if (parsed.kind === "attList") {
+      const panel = await attListPanel(env, chatId, userId, parsed.eventId);
+      if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "criteria") {
+      const panel = await criteriaPanel(env, chatId, userId, parsed.eventId);
+      if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "critAdd") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const eventId = flow?.flow === FLOW_EVENT_BUILDER && typeof flow.context.eventId === "string" ? flow.context.eventId : undefined;
+      if (eventId) {
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_crit_kind", context: { eventId } });
+        await editOrSend(client, chatId, messageId, {
+          text: fa.crumbLine(fa.crumbEvents, fa.critTitle),
+          html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.critTitle}</h3>`),
+          keyboard: [
+            [{ label: fa.critHard, callbackData: cb.critHard }, { label: fa.critPriority, callbackData: cb.critPriority }],
+            [{ label: fa.back, callbackData: `${cb.criteria}:${eventId}` }],
+          ],
+        });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "critHard" || parsed.kind === "critPriority") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const eventId = flow?.flow === FLOW_EVENT_BUILDER && typeof flow.context.eventId === "string" ? flow.context.eventId : undefined;
+      const kind = parsed.kind === "critHard" ? "hard" : "priority";
+      if (eventId) {
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_crit_field", context: { eventId, kind } });
+        await editOrSend(client, chatId, messageId, {
+          text: fa.crumbLine(fa.crumbEvents, fa.critPickField),
+          keyboard: ORDERED_FIELDS.map((f) => [{ label: f.labelFa, callbackData: `${cb.critField}:${f.key}` }]),
+        });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "critField") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const eventId = flow?.flow === FLOW_EVENT_BUILDER && typeof flow.context.eventId === "string" ? flow.context.eventId : undefined;
+      const kind = flow?.flow === FLOW_EVENT_BUILDER && typeof flow.context.kind === "string" ? flow.context.kind : undefined;
+      if (eventId && (kind === "hard" || kind === "priority")) {
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_crit_values", context: { eventId, kind, fieldKey: parsed.fieldKey } });
+        await editOrSend(client, chatId, messageId, {
+          text: fa.crumbLine(fa.crumbEvents, fa.critAskValues),
+          keyboard: [[{ label: fa.back, callbackData: `${cb.criteria}:${eventId}` }]],
+        });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "critRemove") {
+      const eventId = await removeCriterion(env.DB, parsed.criterionId, userId).catch(() => null);
+      const panel = eventId ? await criteriaPanel(env, chatId, userId, eventId) : null;
+      if (panel) await editOrSend(client, chatId, messageId, panel);
       await answer();
       return;
     }
