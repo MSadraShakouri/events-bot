@@ -190,7 +190,7 @@ export function parseCallback(data: string): ParsedCallback {
   if (ra) return { kind: "ticketResolve", decision: "approve", ticketId: ra[1]! };
   const rr = data.match(/^rr:([0-9a-f-]{36})$/);
   if (rr) return { kind: "ticketResolve", decision: "reject", ticketId: rr[1]! };
-  const formHome = data.match(new RegExp(`^>${cb.formHome}:(${UUID_RE})$`));
+  const formHome = data.match(new RegExp(`^${cb.formHome}:(${UUID_RE})$`));
   if (formHome) return { kind: "formHome", formId: formHome[1]! };
   const formPreview = data.match(new RegExp(`^(?:${cb.formPreview}|fprev):(${UUID_RE})$`));
   if (formPreview) return { kind: "formPreview", formId: formPreview[1]! };
