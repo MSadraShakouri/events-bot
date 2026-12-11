@@ -3735,7 +3735,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
-      return json({ ok: true, bot: env.BOT_USERNAME ?? "KhuEventsBot", phase: 3 });
+      return json({ ok: true, bot: env.BOT_USERNAME ?? "KhuEventsBot", phase: 4 });
     }
 
     const tg = request.method === "POST" && url.pathname === "/webhook/telegram";

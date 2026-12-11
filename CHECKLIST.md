@@ -1,7 +1,11 @@
 # Bot Feature Checklist — user-tested & feedback log
 
-_Revision 1 — 20 Azar 1405 (2026-12-11). Living document: update after each
-testing round, bump the revision, and date every new entry._
+_Revision 2 — 20 Azar 1405 (2026-12-11). Living document: update after each
+testing round, bump the revision, and date every new entry.
+
+## Rev 2 note (2026-12-11): all PLAN features implemented (registration,
+comm config, Cron, CSV, feedback, rep apps, owner panel, inbox, social proof).
+Everything is 🔶 awaiting the user's live high-level pass._
 
 **Status legend**
 
@@ -135,17 +139,32 @@ feature can be traced back to spec.
 - 🐛 Duplicate emoji in headings — 4 sites (forms menu, discovery empty, orgs
   empty, field-list empty); fixed 2026-12-11, awaiting live eyeball.
 
-## 8. Known gaps (not built)
+## 8. New this revision — implemented, awaiting live pass (🔶)
 
-- ⬜ Phase 4: registration/applications, form filling (draft/resume, profile
-  reuse), review pipeline, capacity/waitlist, payments/refunds (§7–§10)
-- ⬜ Phase 5: messaging/reminders/announcements (Cron), CSV export, feedback,
-  attendance, recommendations (§12, §14, §17, §18, §6.5)
-- ⬜ Bale adapter activation (code exists; no live bot wired)
-- ⬜ Organizational representative *application* flow (§16.2 — currently
-  admin-invite only), platform-owner admin rescue (§16.1)
+- 🔶 Registration wizard: every question type (choice by number to stay under
+  64 bytes), profile reuse, draft save/resume, back/forward, summary, submit
+- 🔶 Atomic submit (seat vs waitlist), review queue, conditional decisions,
+  waitlist promote (manual), attendee proof on event detail
+- 🔶 Eligibility (hard/priority) editor + submit-time gate
+- 🔶 Payments: placement (none/before/after), amount/destination/instructions,
+  receipt upload, verify/reject, refunds with shared rule + advance steps
+- 🔶 Attendance marking list; event-cancel propagation + refund check; reschedule broadcast
+- 🔶 Comm config: outcome notices (auto/ask), reminders (auto/ask/off), refund rule
+- 🔶 Cron (`*/15`): 2h abandonment reminders with explicit due_at (suppressed
+  on completion/closed), event reminders (ask-before-send), feedback prompts
+- 🔶 Segment announcements (deduplicated), CSV export with reports, feedback wizard
+- 🔶 Rep applications (apply → admin inbox → approve/reject), owner panel
+  (create org + designate admin), admin "needs attention" inbox, social proof
 
-## 9. Feedback log (append-only)
+## 9. Known gaps (still open)
+
+- ⬜ Bale adapter activation — code wired; needs your Bale bot token + webhook (§20)
+- ⬜ Platform-owner admin rescue beyond the owner panel (only via panel here)
+- ⬜ Group/channel auto-posting (PLAN §13 — postponed by spec, manual links only)
+- ⬜ Automated attendance verification (QR) — manual marking only (§18 partial)
+- ⬜ Shared/global template library and sub-organization authority (§20.1 blocked)
+
+## 10. Feedback log (append-only)
 
 | Date | Area | What the user said / found | Outcome |
 |---|---|---|---|
@@ -162,3 +181,4 @@ feature can be traced back to spec.
 | 2026-12-11 | Events | "Active/archived split", "stay on dates page", "single-confirm deletes" | Applied |
 | 2026-12-11 | Phase | "Close Phase 3 gaps first" | Co-orgs, FAQs, org members shipped |
 | 2026-12-11 | Emojis | Duplicate emojis still in places | 4 headings fixed; awaiting live verify |
+| 2026-12-11 | Scope | "Complete all PLAN features first, feedback at the end" | Phases 4+5 built and pushed (0009, Cron, CSV, feedback, rep apps, inbox, recos); all 🔶 pending live pass |

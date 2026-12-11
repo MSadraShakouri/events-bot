@@ -5,7 +5,7 @@ Kharazmi University activity discovery & registration bot — Telegram first
 
 Product spec: **[PLAN.md](./PLAN.md)** (the single source of truth — §1–§20).
 
-## Status: Phase 3 ✅ (co-organizers, FAQ UI, org members done 2026-12-11; Phase 4 next)
+## Status: Phase 4–5 ✅ built 2026-12-11 (all PLAN features implemented; awaiting live test pass)
 
 - Webhook Working at `POST /webhook/telegram`, secret-verified, deduplicated
   by `(platform, update_id)` (PLAN §19).
@@ -71,9 +71,19 @@ npm run typecheck && npm test
 | 1 | Telegram account linking/recovery + 14-field profile editing (§3) |
 | 2 | Form builder + form versions (§5) |
 | 3 ✅ | Events, tags, discovery, organizations & publication approval (§6, §16) — **UI done**: events-only create hub, title-only event creation, forms live under their event (0007: one form ↔ one event, many forms per event), orgs optional until publish (choose-or-create in the event's orgs menu, inbox under «اطلاعات شخصی من»); **gaps closed (0008)**: event co-organizers (§16.6, operators except cancel/roster), FAQ management + participant display (§15), org member appoint/remove by admins with last-admin guard (§16.1) |
-| 4 | Registration workflow, capacity/waitlist, payments/refunds (§7–§10) |
+| 4 ✅ | Registration workflow, capacity/waitlist, payments/refunds (§7–§10) — **built** (0009): fill wizard w/ draft+resume, atomic seat reservation, review queue, waitlist promote, eligibility hard/priority, manual receipts + verification, shared refund rule, attendance marking |
+| 5 ✅ | Messaging/reminders/announcements (Cron `*/15`), CSV export + reports, feedback wizard (§12, §14, §17) — **built**: comm config (outcome/reminder prefs, payment & refund settings), deduped segment announcements, abandonment 2h reminders, feedback prompts, social proof (§6.5), rep applications + owner panel + admin inbox (§16.2, §16.4) |
+| — | Bale adapter (§20) — code wired; needs a real Bale bot token + webhook (see Deploy) |
 | 5 | Messaging/reminders/announcements, exports, feedback (§12, §14, §17) |
 | — | Bale adapter (§20 open question) |
+
+## Bale activation (code wired, needs your token)
+
+1. Create the bot in Bale (`@botfather` on ble.ir) and keep the token.
+2. Set Worker secrets `BALE_BOT_TOKEN` + `BALE_WEBHOOK_SECRET` (any random string).
+3. Register the webhook: `POST https://tapi.bale.ai/bot<TOKEN>/setWebhook` with `url: https://events-bot.sadra-shakouri.workers.dev/webhook/bale/<BALE_WEBHOOK_SECRET>`.
+4. `/start` the Bale bot; verify `platform_accounts` rows appear with `platform='bale'`.
+5. The `@KhuEventsBot` Telegram webhook stays as-is (both adapters run side by side).
 
 ## License
 
