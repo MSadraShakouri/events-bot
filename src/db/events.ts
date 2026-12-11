@@ -244,6 +244,12 @@ export async function listPendingApprovals(db: D1Database, organizationId: strin
   return rows.results.map(toStoredEvent);
 }
 
+/** Published events associated with an organization (moderation list, §16.3). */
+export async function listPublishedEventsByOrganization(db: D1Database, organizationId: string): Promise<StoredEvent[]> {
+  const rows = await db.prepare(`SELECT e.* FROM events e JOIN event_organizations a ON a.event_id = e.id WHERE a.organization_id = ? AND e.status = 'published' ORDER BY e.starts_at ASC`).bind(organizationId).all<EventRow>();
+  return rows.results.map(toStoredEvent);
+}
+
 /** Link/unlink an organization to an event (§6.1). Approval starts pending; never auto-approved. */
 export async function setEventOrganization(db: D1Database, eventId: string, organizationId: string, linked: boolean): Promise<EventAssociation[]> {
   if (linked) {

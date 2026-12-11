@@ -11,6 +11,8 @@ import {
   validateEventInput,
   type EventInput,
 } from "../src/core/events";
+import { createHubKeyboard, eventFormsKeyboard, eventHomeKeyboard, eventOrgsKeyboard, profileMenuKeyboard, tagFilterKeyboard } from "../src/core/handlers";
+import { parseCallback } from "../src/platforms/telegram/texts";
 import {
   addOrganizationMember,
   cancelEvent,
@@ -55,6 +57,14 @@ class FakeStatement {
         .filter((et) => et.event_id === this.args[0])
         .map((et) => ({ slug: this.db.tags.find((t) => t.id === et.tag_id)?.slug }))
         .filter((r) => r.slug) as unknown as T[];
+      return { results };
+    }
+    if (sql.startsWith("SELECT e.* FROM events e JOIN event_organizations")) {
+      const orgId = this.args[0];
+      const eventIds = new Set(this.db.associations.filter((x) => x.organization_id === orgId && (!sql.includes("'pending'") || x.approval_status === "pending")).map((x) => x.event_id as string));
+      const results = [...this.db.events.values()]
+        .filter((e) => eventIds.has(e.id as string) && (sql.includes("'pending'") ? ["draft", "published"].includes(e.status as string) : e.status === "published"))
+        .map((e) => ({ ...e }) as T);
       return { results };
     }
     if (sql.startsWith("SELECT * FROM events WHERE creator_user_id = ?")) {
@@ -128,6 +138,12 @@ class FakeStatement {
     if (sql.startsWith("UPDATE events SET status = 'draft'")) {
       const ev = this.db.events.get(a[1] as string);
       if (ev) { ev.status = "draft"; ev.updated_at = a[0]; }
+      return {};
+    }
+    if (sql.startsWith("UPDATE events SET") && sql.includes("WHERE id = ?") && !sql.includes("status =")) {
+      const cols = [...sql.matchAll(/(\w+) = \?/g)].map((m) => m[1]!);
+      const ev = this.db.events.get(a[a.length - 1] as string);
+      if (ev) cols.forEach((col, i) => { ev[col] = a[i]; });
       return {};
     }
     if (sql.startsWith("UPDATE events SET status = 'cancelled'")) {
@@ -268,5 +284,88 @@ describe("event persistence", () => {
     const org = await createOrganization(fake, "انجمن اسلامی");
     await expect(createEvent(fake, "c", input(org.id, { title: "x" }))).rejects.toThrow();
     expect((fake as unknown as FakeDB).events.size).toBe(0);
+  });
+
+  it("an event can be created with no organization (orgs only gate publishing)", async () => {
+    const fake = db();
+    const event = await createEvent(fake, "creator-1", input("", { organizationIds: [] }));
+    expect(event.status).toBe("draft");
+    expect(event.associations).toEqual([]);
+  });
+});
+
+describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
+  const U = "123e4567-e89b-12d3-a456-426614174000";
+  const U2 = "123e4567-e89b-12d3-a456-426614174001";
+  const bytes = (s: string) => new TextEncoder().encode(s).length;
+  const allWithin64 = (kb: NonNullable<ReturnType<typeof createHubKeyboard>>) => {
+    for (const b of kb.flat()) expect(bytes(b!.callbackData)).toBeLessThanOrEqual(64);
+  };
+
+  it("create hub is events only — no standalone form, no org creation", () => {
+    const data = createHubKeyboard()!.flat().map((b) => b!.callbackData);
+    expect(data).toEqual(["ec", "em", "m"]);
+    allWithin64(createHubKeyboard()!);
+  });
+
+  it("organizations live on the person (profile menu), not the creator hub", () => {
+    expect(profileMenuKeyboard()!.flat().some((b) => b!.callbackData === "mo")).toBe(true);
+  });
+
+  it("event home: forms + orgs first, publish XOR unpublish, cancelled is bare", () => {
+    const draft = eventHomeKeyboard(U)!.flat().map((b) => b!.callbackData);
+    expect(draft[0]!).toBe(`efm:${U}`);
+    expect(draft).toContain(`eo:${U}`);
+    expect(draft.some((d) => d.startsWith("ep:"))).toBe(true);
+    expect(draft.some((d) => d.startsWith("eu:"))).toBe(false);
+    expect(draft.some((d) => d.startsWith("ehi:") || d.startsWith("er:"))).toBe(false);
+    expect(eventHomeKeyboard(U, { published: true })!.flat().some((b) => b!.callbackData.startsWith("eu:"))).toBe(true);
+    expect(eventHomeKeyboard(U, { published: true })!.flat().some((b) => b!.callbackData.startsWith("ep:"))).toBe(false);
+    expect(eventHomeKeyboard(U, { cancelled: true })!.flat()).toHaveLength(1);
+    allWithin64(eventHomeKeyboard(U)!);
+  });
+
+  it("event forms menu: attached open, legacy attach, create — one menu", () => {
+    const kb = eventFormsKeyboard(U, [{ id: U, title: "راند یک", currentVersion: 2 }], [{ id: U2, title: "فرم قدیمی", currentVersion: 1 }])!;
+    const data = kb.flat().map((b) => b!.callbackData);
+    expect(data).toContain(`fh:${U}`);
+    expect(data).toContain(`efa:${U2}`);
+    expect(data).toContain("efc");
+    expect(data[data.length - 1]!).toBe(`eh:${U}`);
+    allWithin64(kb);
+  });
+
+  it("event orgs menu: choose + create in one menu, single-UUID toggles", () => {
+    const kb = eventOrgsKeyboard([{ id: U, name: "بسیج" }, { id: U2, name: "انجمن" }], [U], `eh:${U}`)!;
+    const data = kb.flat().map((b) => b!.callbackData);
+    expect(data).toContain(`eot:${U}`);
+    expect(data).toContain("oc");
+    expect(data[data.length - 1]!).toBe(`eh:${U}`);
+    allWithin64(kb);
+  });
+
+  it("tag filter uses index callbacks", () => {
+    const kb = tagFilterKeyboard(["ورزش", "آموزشی"], ["ورزش"])!;
+    const data = kb.flat().map((b) => b!.callbackData);
+    expect(data).toContain("tg:0");
+    expect(data).toContain("tg:1");
+    allWithin64(kb);
+  });
+
+  it("single-id callbacks parse; old double-UUID format is unknown (the bug)", () => {
+    expect(parseCallback(`eot:${U}`)).toEqual({ kind: "eventOrgToggle", orgId: U });
+    expect(parseCallback(`oa:${U}`)).toEqual({ kind: "orgApprove", eventId: U });
+    expect(parseCallback(`or:${U}`)).toEqual({ kind: "orgReject", eventId: U });
+    expect(parseCallback("tg:12")).toEqual({ kind: "tagToggle", index: 12 });
+    expect(parseCallback(`efm:${U}`)).toEqual({ kind: "eventForms", eventId: U });
+    expect(parseCallback(`efa:${U2}`)).toEqual({ kind: "eventFormAttach", formId: U2 });
+    expect(parseCallback("efc")).toEqual({ kind: "eventFormCreate" });
+    expect(parseCallback("ftg")).toEqual({ kind: "findTags" });
+    expect(parseCallback(`erg:${U}`)).toEqual({ kind: "eventRegister", eventId: U });
+    // The old formats that produced "unknown command" for users:
+    expect(parseCallback(`eot:new:${U}`).kind).toBe("unknown");
+    expect(parseCallback(`eot:${U}:${U2}`).kind).toBe("unknown");
+    expect(parseCallback(`oa:${U}:${U2}`).kind).toBe("unknown");
+    expect(bytes(`eot:${U}:${U2}`)).toBeGreaterThan(64);
   });
 });

@@ -66,7 +66,7 @@ export const fa = {
   conditionYes: "فقط پس از «بله»",
   conditionNo: "همیشه نمایش بده",
   formSavedField: (label: string) => `✅ «${label}» به فرم اضافه شد.`,
-  formsEmpty: "هنوز فرمی نساخته‌اید. با «📝 ساخت فرم جدید» شروع کنید.",
+  formsEmpty: "فرم‌ها فقط داخل فعالیت ساخته می‌شوند. از «🎪 فعالیت‌های من» یک فعالیت را باز کنید.",
   formsTitle: "📋 فرم‌های من",
   formFieldsList: "📋 لیست سوال‌ها",
   formEditTitle: "✏️ عنوان فرم",
@@ -110,6 +110,13 @@ export const fa = {
   eventEditTags: "✏️ برچسب‌ها",
   eventEditSupport: "✏️ تماس پشتیبانی",
   eventEditForm: "📝 فرم ثبت‌نام",
+  eventForms: "📝 فرم‌های ثبت‌نام",
+  eventFormsEmpty: "این فعالیت هنوز فرمی ندارد.",
+  eventFormsHint: "هر فرم فقط زیر همین فعالیت است؛ ساخت و انتخاب در یک جا.",
+  eventFormAttachHint: "فرم‌های قدیمی بدون فعالیت:",
+  findTagsButton: "🏷️ فیلتر برچسب‌ها",
+  orgModerateDenied: "فقط ادمین یا نماینده سازمان وابسته می‌تواند این فعالیت را پنهان یا بازیابی کند.",
+  orgCreateNew: "🏢 ساخت سازمان جدید",
   eventOrgs: "🏢 سازمان‌ها",
   eventPublish: "🚀 انتشار",
   eventUnpublish: "↩️ بازگشت به پیش‌نویس",
@@ -118,7 +125,7 @@ export const fa = {
   eventHide: "🙈 پنهان کردن",
   eventRestore: "👁️ بازیابی",
   eventAskDesc: "توضیحات فعالیت را بنویسید (حداکثر ۲۰۰۰ کاراکتر). برای خالی کردن «—»: ",
-  eventAskLocation: "مکان یا نقطهMeeting را بنویسید. برای خالی کردن «—»: ",
+  eventAskLocation: "مکان فعالیت را بنویسید. برای خالی کردن «—»: ",
   eventAskStart: "تاریخ شروع را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰):",
   eventAskEnd: "تاریخ پایان را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۴:۰۰):",
   eventAskCapacity: "ظرفیت را به صورت عدد بنویسید، یا «نامحدود»: ",
@@ -126,9 +133,9 @@ export const fa = {
   eventAskSupport: "آیدی پشتیبانی را به شکل @username بنویسید. برای خالی کردن «—»: ",
   eventSaved: "✅ ذخیره شد.",
   eventOrgsTitle: "🏢 سازمان‌های وابسته را انتخاب کنید",
-  eventOrgsHint: "وابستگی یعنی فعالیت زیر نام این سازمان‌ها نمایش داده می‌شود؛ تأیید انتشار جداگانه لازم است.",
+  eventOrgsHint: "سازمان فقط هنگام انتشار لازم است؛ بدون سازمان هم می‌توانید فعالیت را بسازید. وابستگی یعنی نمایش زیر نام سازمان؛ تأیید انتشار جداگانه لازم است.",
   eventOrgPending: (n: number) => `⏳ در انتظار تأیید: ${n}`,
-  eventNoOrgs: "فعالیت باید دست‌کم به یک سازمان وابسته باشد.",
+  eventNoOrgs: "برای انتشار، دست‌کم یک سازمان وابسته و تأییدشده لازم است. از بخش سازمان‌ها یکی را انتخاب کنید.",
   eventPublishBlocked: (why: string) => `انتشار ممکن نیست: ${why}`,
   eventPublished: "🚀 فعالیت منتشر شد و در جستجو نمایش داده می‌شود.",
   eventUnpublished: "فعالیت به پیش‌نویس برگشت.",
@@ -257,6 +264,11 @@ export const cb = {
   eventEdit: "ee",
   eventOrgs: "eo",
   eventOrgToggle: "eot",
+  eventForms: "efm",
+  eventFormCreate: "efc",
+  eventFormAttach: "efa",
+  eventRegister: "erg",
+  findTags: "ftg",
   eventPublish: "ep",
   eventUnpublish: "eu",
   eventCancelConfirm: "ecc",
@@ -300,7 +312,12 @@ export type ParsedCallback =
   | { kind: "eventDetail"; eventId: string }
   | { kind: "eventEdit"; which: string; eventId: string }
   | { kind: "eventOrgs"; eventId: string }
-  | { kind: "eventOrgToggle"; eventId: string; orgId: string }
+  | { kind: "eventForms"; eventId: string }
+  | { kind: "eventFormCreate" }
+  | { kind: "eventFormAttach"; formId: string }
+  | { kind: "eventRegister"; eventId: string }
+  | { kind: "findTags" }
+  | { kind: "eventOrgToggle"; orgId: string }
   | { kind: "eventCreate" }
   | { kind: "eventPublish"; eventId: string }
   | { kind: "eventUnpublish"; eventId: string }
@@ -312,9 +329,9 @@ export type ParsedCallback =
   | { kind: "myOrgs" }
   | { kind: "findClearTags" }
   | { kind: "orgHome"; orgId: string }
-  | { kind: "orgApprove"; eventId: string; orgId: string }
-  | { kind: "orgReject"; eventId: string; orgId: string }
-  | { kind: "tagToggle"; slug: string }
+  | { kind: "orgApprove"; eventId: string }
+  | { kind: "orgReject"; eventId: string }
+  | { kind: "tagToggle"; index: number }
   | { kind: "ticketResolve"; decision: "approve" | "reject"; ticketId: string }
   | { kind: "profileField"; key: string }
   | { kind: "profileChoice"; key: string; value: string }
@@ -366,14 +383,23 @@ export function parseCallback(data: string): ParsedCallback {
   if (eventEdit) return { kind: "eventEdit", which: eventEdit[1]!, eventId: eventEdit[2]! };
   const eventOrgs = data.match(new RegExp(`^${cb.eventOrgs}:(${UUID_RE})$`));
   if (eventOrgs) return { kind: "eventOrgs", eventId: eventOrgs[1]! };
-  const orgApprove = data.match(new RegExp(`^${cb.orgApprove}:(${UUID_RE}):(${UUID_RE})$`));
-  if (orgApprove) return { kind: "orgApprove", eventId: orgApprove[1]!, orgId: orgApprove[2]! };
-  const orgReject = data.match(new RegExp(`^${cb.orgReject}:(${UUID_RE}):(${UUID_RE})$`));
-  if (orgReject) return { kind: "orgReject", eventId: orgReject[1]!, orgId: orgReject[2]! };
+  // Single-id callbacks only: a second UUID in callback_data breaks the
+  // 64-byte limit and the button never reaches the bot. The other id is
+  // resolved from flow state (see worker.ts).
+  const orgApprove = data.match(new RegExp(`^${cb.orgApprove}:(${UUID_RE})$`));
+  if (orgApprove) return { kind: "orgApprove", eventId: orgApprove[1]! };
+  const orgReject = data.match(new RegExp(`^${cb.orgReject}:(${UUID_RE})$`));
+  if (orgReject) return { kind: "orgReject", eventId: orgReject[1]! };
+  const eventForms = data.match(new RegExp(`^${cb.eventForms}:(${UUID_RE})$`));
+  if (eventForms) return { kind: "eventForms", eventId: eventForms[1]! };
+  const eventFormAttach = data.match(new RegExp(`^${cb.eventFormAttach}:(${UUID_RE})$`));
+  if (eventFormAttach) return { kind: "eventFormAttach", formId: eventFormAttach[1]! };
+  const eventRegister = data.match(new RegExp(`^${cb.eventRegister}:(${UUID_RE})$`));
+  if (eventRegister) return { kind: "eventRegister", eventId: eventRegister[1]! };
   const orgHome = data.match(new RegExp(`^${cb.orgHome}:(${UUID_RE})$`));
   if (orgHome) return { kind: "orgHome", orgId: orgHome[1]! };
-  const tagToggle = data.match(new RegExp(`^${cb.tagToggle}:([a-z0-9_\u0600-\u06FF-]+)$`));
-  if (tagToggle) return { kind: "tagToggle", slug: tagToggle[1]! };
+  const tagToggle = data.match(/^tg:(\d{1,3})$/);
+  if (tagToggle) return { kind: "tagToggle", index: Number(tagToggle[1]) };
   const publishC = data.match(new RegExp(`^${cb.eventPublish}:(${UUID_RE})$`));
   if (publishC) return { kind: "eventPublish", eventId: publishC[1]! };
   const unpublishC = data.match(new RegExp(`^${cb.eventUnpublish}:(${UUID_RE})$`));
@@ -384,9 +410,11 @@ export function parseCallback(data: string): ParsedCallback {
   if (hideC) return { kind: "eventHide", eventId: hideC[1]! };
   const restoreC = data.match(new RegExp(`^${cb.eventRestore}:(${UUID_RE})$`));
   if (restoreC) return { kind: "eventRestore", eventId: restoreC[1]! };
-  const orgToggle = data.match(new RegExp(`^${cb.eventOrgToggle}:(${UUID_RE}):(${UUID_RE})$`));
-  if (orgToggle) return { kind: "eventOrgToggle", eventId: orgToggle[1]!, orgId: orgToggle[2]! };
+  const orgToggle = data.match(new RegExp(`^${cb.eventOrgToggle}:(${UUID_RE})$`));
+  if (orgToggle) return { kind: "eventOrgToggle", orgId: orgToggle[1]! };
   if (data === cb.eventCreate) return { kind: "eventCreate" };
+  if (data === cb.eventFormCreate) return { kind: "eventFormCreate" };
+  if (data === cb.findTags) return { kind: "findTags" };
   if (data === cb.orgCreate) return { kind: "orgCreate" };
   if (data === cb.myEvents) return { kind: "myEvents" };
   if (data === cb.myOrgs) return { kind: "myOrgs" };

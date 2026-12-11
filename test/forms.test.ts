@@ -11,7 +11,7 @@ import {
   visibleFields,
   type FormDefinition,
 } from "../src/core/forms";
-import { createForm, createFormVersion, getFormWithDefinition, listFormsByCreator, updateFormMeta } from "../src/db/forms";
+import { attachFormToEvent, createForm, createFormVersion, getFormWithDefinition, listFormsByCreator, listFormsByEvent, listUnattachedFormsByCreator, updateFormMeta } from "../src/db/forms";
 import { fieldListKeyboard, fieldTypeKeyboard, formFieldKeyboard, formHomeKeyboard, numberedFieldLines, profileFieldPickerKeyboard } from "../src/core/handlers";
 import { fa } from "../src/platforms/telegram/texts";
 
@@ -60,6 +60,20 @@ class FakeStatement {
         .map((f) => ({ ...f }) as T);
       return { results };
     }
+    if (sql.startsWith("SELECT * FROM forms WHERE event_id = ?")) {
+      const results = [...this.db.forms.values()]
+        .filter((f) => f.event_id === this.args[0])
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+        .map((f) => ({ ...f }) as T);
+      return { results };
+    }
+    if (sql.startsWith("SELECT * FROM forms WHERE creator_user_id = ? AND event_id IS NULL")) {
+      const results = [...this.db.forms.values()]
+        .filter((f) => f.creator_user_id === this.args[0] && !f.event_id)
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+        .map((f) => ({ ...f }) as T);
+      return { results };
+    }
     if (sql.startsWith("SELECT * FROM forms WHERE creator_user_id = ?")) {
       const results = [...this.db.forms.values()]
         .filter((f) => f.creator_user_id === this.args[0])
@@ -73,10 +87,11 @@ class FakeStatement {
   async run() {
     const sql = this.normalized();
     if (sql.startsWith("INSERT INTO forms")) {
-      const [id, creator, title, description, outro, created, updated] = this.args as (string | null)[];
+      const [id, creator, eventId, title, description, outro, created, updated] = this.args as (string | null)[];
       this.db.forms.set(id!, {
         id,
         creator_user_id: creator,
+        event_id: eventId,
         title,
         description,
         outro,
@@ -365,5 +380,25 @@ describe("preview numbering, phantom intro, reorder", () => {
     expect(reloaded?.description).toBe("مقدمه تازه");
     expect(reloaded?.outro).toBe("پایان");
     expect(reloaded?.currentVersion).toBe(1);
+  });
+
+  it("a form belongs to one event; an event can have many forms", async () => {
+    const fake = db();
+    const eventId = "123e4567-e89b-12d3-a456-426614174000";
+    const inEvent = await createForm(fake, "creator-1", "فرم راند یک", { fields: [] }, undefined, undefined, eventId);
+    expect(inEvent.eventId).toBe(eventId);
+    expect((await getFormWithDefinition(fake, inEvent.id))?.eventId).toBe(eventId);
+    expect((await listFormsByEvent(fake, eventId)).map((f) => f.id)).toEqual([inEvent.id]);
+    expect(await listUnattachedFormsByCreator(fake, "creator-1")).toHaveLength(0);
+
+    const legacy = await createForm(fake, "creator-1", "فرم قدیمی", { fields: [] });
+    expect(legacy.eventId).toBeNull();
+    expect((await listUnattachedFormsByCreator(fake, "creator-1")).map((f) => f.id)).toEqual([legacy.id]);
+    expect(await attachFormToEvent(fake, legacy.id, eventId)).toBe(true);
+    expect((await getFormWithDefinition(fake, legacy.id))?.eventId).toBe(eventId);
+    // Already attached: cannot be claimed by (or moved to) another event
+    expect(await attachFormToEvent(fake, legacy.id, "123e4567-e89b-12d3-a456-426614174001")).toBe(false);
+    expect(await attachFormToEvent(fake, inEvent.id, eventId)).toBe(false);
+    expect((await listFormsByEvent(fake, eventId)).length).toBe(2);
   });
 });

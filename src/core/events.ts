@@ -106,10 +106,9 @@ export function validateEventInput(input: EventInput): string[] {
   if (input.supportContact && !SUPPORT_RE.test(input.supportContact.trim())) {
     errors.push("تماس پشتیبانی باید به شکل @username باشد.");
   }
-  if (!input.organizationIds?.length) {
-    // Association is required (§6.1); association alone is not approval.
-    errors.push("فعالیت باید دست‌کم به یک سازمان وابسته باشد.");
-  } else if (new Set(input.organizationIds).size !== input.organizationIds.length) {
+  // Organizations are optional at creation and only required to publish
+  // (§16.3): an event must not be blocked just because no org exists yet.
+  if (input.organizationIds && new Set(input.organizationIds).size !== input.organizationIds.length) {
     errors.push("سازمان‌های وابسته تکراری است.");
   }
   for (const tag of input.tags ?? []) {
