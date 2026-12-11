@@ -18,6 +18,8 @@ export const fa = {
   crumbInfo: "🏠 منو › اطلاعات من",
   crumbEdit: "🏠 منو › اطلاعات من › ویرایش",
   crumbAdvanced: "🏠 منو › اطلاعات من › پیشرفته",
+  crumbCreate: "🏠 منو › ساخت فعالیت",
+  crumbForms: "🏠 منو › ساخت فعالیت › فرم‌ها",
   toastSaved: "✅ ذخیره شد",
   toastSavedField: (field: string, value: string) => `✅ «${field}» به «${value}» به‌روزرسانی شد`,
   editProfile: "✏️ ویرایش اطلاعات",
@@ -40,6 +42,28 @@ export const fa = {
   advanced: "⚙️ پیشرفته",
   advancedHint: "⚙️ پیشرفته\n\n🔗 اتصال تلگرام و بله: دو طرفه و برابر — در هر پلتفرم کد بسازید و در پلتفرم دیگر وارد کنید تا هر دو حساب یک انسان و یک پروفایل باشند.\n\n🆘 بازیابی حساب: اگر به حساب قبلی دسترسی ندارید، درخواست می‌فرستید و مالک بات بعد از بررسی منتقلش می‌کند.\n\n🔌 قطع اتصال: جدا کردن همین حساب (اطلاعات می‌ماند)\n🗑️ حذف اطلاعات: پاک شدن کامل پروفایل",
   back: "↩️ بازگشت",
+  home: "🏠 منوی اصلی",
+  createForm: "📝 ساخت فرم جدید",
+  myForms: "📋 فرم‌های من",
+  formCreated: (title: string) => `✅ فرم «${title}» به‌صورت پیش‌نویس ذخیره شد.`,
+  formAskTitle: "عنوان فرم را بنویسید (حداکثر ۸۰ کاراکتر):",
+  formAskDescription: "توضیح کوتاه فرم را بنویسید یا «-» بنویسید:",
+  formFieldsReady: "فرم ساخته شد. اکنون سوال‌ها را از منوی فرم‌ها اضافه کنید.",
+  formFieldType: "نوع سوال را انتخاب کنید:",
+  formAskLabel: "متن سوال را بنویسید:",
+  formAskRequired: "این سوال اجباری است؟",
+  requiredYes: "اجباری",
+  requiredNo: "اختیاری",
+  formAskOptions: "گزینه‌ها را با کاما (،) بنویسید؛ دست‌کم دو گزینه:",
+  formAskCondition: "این سوال فقط پس از پاسخ «بله» به سوال بله/خیر قبلی نمایش داده شود؟",
+  conditionYes: "فقط پس از «بله»",
+  conditionNo: "همیشه نمایش بده",
+  formSavedField: (label: string) => `✅ «${label}» به فرم اضافه شد.`,
+  formsEmpty: "هنوز فرمی نساخته‌اید. با «📝 ساخت فرم جدید» شروع کنید.",
+  formsTitle: "📋 فرم‌های من",
+  formPreview: (title: string, fields: string[]) => `پیش‌نمایش «${title}»\n\n${fields.map((field, index) => `${index + 1}. ${field}`).join("\n")}`,
+  formPreviewHtml: (title: string, fields: string[]) => `<h3>👁️ پیش‌نمایش فرم</h3><p><b>${title}</b></p>${fields.map((field, index) => `<p>${index + 1}. ${field}</p>`).join("")}`,
+  fieldListEmpty: "هنوز سوالی به این فرم اضافه نشده است.",
   saveValue: (key: string, value: string) => `«${key}» به «${value}» به‌روزرسانی شد.`,
   backToMenu: "🏠 بازگشت به منو",
   // --- Cross-platform linking: Telegram <-> Bale, two-way, peers (PLAN §1/§3) ---
@@ -114,6 +138,12 @@ export const cb = {
   recover: "rec",
   confirmYes: "cfy",
   recoverBack: "recb",
+  createForm: "cf",
+  myForms: "fm",
+  fieldType: "fpt",
+  fieldAdd: "ffa",
+  fieldPreview: "fpv",
+  fieldBack: "fb",
 } as const;
 
 /**
@@ -121,7 +151,7 @@ export const cb = {
  * Formats: single-letter tokens, `pf:<fieldKey>`, `pc:<fieldKey>:<value>`.
  */
 export type ParsedCallback =
-  | { kind: "menu" | "find" | "create" | "info" | "editProfile" | "advanced" | "linkAccount" | "recover" | "unlinkAccount" | "deleteData" | "confirmUnlink" | "confirmDelete" | "backToMenu" | "confirmYes" | "recoverBack" }
+  | { kind: "menu" | "find" | "create" | "info" | "editProfile" | "advanced" | "linkAccount" | "recover" | "unlinkAccount" | "deleteData" | "confirmUnlink" | "confirmDelete" | "backToMenu" | "confirmYes" | "recoverBack" | "createForm" | "myForms" | "fieldType" | "fieldAdd" | "fieldPreview" | "fieldBack" }
   | { kind: "ticketResolve"; decision: "approve" | "reject"; ticketId: string }
   | { kind: "profileField"; key: string }
   | { kind: "profileChoice"; key: string; value: string }
@@ -136,6 +166,14 @@ export function parseCallback(data: string): ParsedCallback {
   if (ra) return { kind: "ticketResolve", decision: "approve", ticketId: ra[1]! };
   const rr = data.match(/^rr:([0-9a-f-]{36})$/);
   if (rr) return { kind: "ticketResolve", decision: "reject", ticketId: rr[1]! };
+  const ft = data.match(/^ft:(.+)$/);
+  if (ft) return { kind: "fieldType" };
+  if (data === cb.createForm) return { kind: "createForm" };
+  if (data === cb.myForms) return { kind: "myForms" };
+  if (data === cb.fieldType) return { kind: "fieldType" };
+  if (data === cb.fieldAdd) return { kind: "fieldAdd" };
+  if (data === cb.fieldPreview) return { kind: "fieldPreview" };
+  if (data === cb.fieldBack) return { kind: "fieldBack" };
   switch (data) {
     case cb.menu: return { kind: "menu" };
     case cb.find: return { kind: "find" };

@@ -15,6 +15,22 @@ import { FIELD_BY_KEY, ORDERED_FIELDS, profileSummary, profileSummaryHtml } from
 export const FLOW_PROFILE = "profile_edit";
 export const FLOW_RECOVERY = "recovery";
 export const FLOW_LINK_ENTER = "link_enter";
+export const FLOW_FORM_BUILDER = "form_builder";
+
+export const FORM_FIELD_TYPES: Array<[string, string]> = [
+  ["short_text", "متن کوتاه"],
+  ["long_text", "متن طولانی"],
+  ["number", "عدد"],
+  ["date", "تاریخ"],
+  ["phone", "تلفن"],
+  ["yes_no", "بله/خیر"],
+  ["single_choice", "تک‌گزینه‌ای"],
+  ["multiple_choice", "چندگزینه‌ای"],
+  ["file", "فایل"],
+  ["info", "متن ثابت"],
+  ["heading", "عنوان بخش"],
+  ["profile_field", "فیلد پروفایل"],
+];
 
 export const btn = (label: string, callbackData: string) => ({ label, callbackData });
 
@@ -25,6 +41,31 @@ export function profileMenuKeyboard(): OutgoingMessage["keyboard"] {
     [{ label: fa.advanced, callbackData: cb.advanced }],
     [{ label: fa.backToMenu, callbackData: cb.menu }],
   ];
+}
+
+/** Create hub: activity creation now contains its attached form (PLAN §1). */
+export function createHubKeyboard(): OutgoingMessage["keyboard"] {
+  return [
+    [{ label: fa.createForm, callbackData: cb.createForm }],
+    [{ label: fa.myForms, callbackData: cb.myForms }],
+    [{ label: fa.back, callbackData: cb.menu }],
+  ];
+}
+
+export function formsKeyboard(): OutgoingMessage["keyboard"] {
+  return [
+    [{ label: fa.createForm, callbackData: cb.createForm }],
+    [{ label: fa.back, callbackData: cb.create }],
+  ];
+}
+
+export function fieldTypeKeyboard(): OutgoingMessage["keyboard"] {
+  const rows: OutgoingMessage["keyboard"] = [];
+  for (let i = 0; i < FORM_FIELD_TYPES.length; i += 2) {
+    rows.push(FORM_FIELD_TYPES.slice(i, i + 2).map(([value, label]) => ({ label, callbackData: `ft:${value}` })));
+  }
+  rows.push([{ label: fa.back, callbackData: cb.myForms }]);
+  return rows;
 }
 
 /** Advanced (recovery / danger zone): linking, unlink, delete. Back goes to Info. */
@@ -131,9 +172,15 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "info":
       return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbInfo, fa.yourInfo), html: fa.crumbLineHtml(fa.crumbInfo, fa.yourInfoHtml), keyboard: profileMenuKeyboard() }];
     case "find":
-    case "create":
-      // Honest placeholder until their phase exists — no dead buttons.
       return [{ chatId: cq.chatId, text: fa.comingSoon, keyboard: mainMenuKeyboard() }];
+    case "create":
+      return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbCreate, fa.createActivity), html: fa.crumbLineHtml(fa.crumbCreate, `<h3>➕ ساخت فعالیت</h3><p>برای ساخت فعالیت، اول فرم ثبت‌نام آن را بسازید.</p>`), keyboard: createHubKeyboard() }];
+    case "myForms":
+      return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.myForms), html: fa.crumbLineHtml(fa.crumbForms, `<h3>📋 فرم‌های من</h3>`), keyboard: formsKeyboard() }];
+    case "createForm":
+      return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.formAskTitle), html: fa.crumbLineHtml(fa.crumbForms, `<h3>📝 ساخت فرم جدید</h3><p>${fa.formAskTitle}</p>`), keyboard: [[{ label: fa.back, callbackData: cb.myForms }]] }];
+    case "fieldType":
+      return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.formFieldType), html: fa.crumbLineHtml(fa.crumbForms, `<h3>➕ افزودن سوال</h3><p>${fa.formFieldType}</p>`), keyboard: fieldTypeKeyboard() }];
     case "profileField": {
       const field = FIELD_BY_KEY.get(parsed.key);
       if (!field) return [{ chatId: cq.chatId, text: fa.unknownCommand, keyboard: profileMenuKeyboard() }];
@@ -171,6 +218,10 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "ticketResolve":
       // Handled in worker.ts (owner check + DB move); never reached via pure routing.
       return [{ chatId: cq.chatId, text: fa.onlyOwner, keyboard: profileMenuKeyboard() }];
+    case "fieldAdd":
+    case "fieldPreview":
+    case "fieldBack":
+      return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.myForms), keyboard: formsKeyboard() }];
     case "backToMenu":
       return [homeScreenMessage(cq.chatId, cq.firstName)];
     case "unknown":

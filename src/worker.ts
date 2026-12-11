@@ -6,9 +6,11 @@ import { createLinkCode, consumeLinkCode, unlinkAccount, deleteUserData } from "
 import { createTicket, getTicket, approveTicketMove, rejectTicket } from "./db/tickets";
 import { TelegramClient, mainMenuKeyboard, type BotClient, type TelegramUpdate } from "./platforms/telegram/client";
 import { BaleClient } from "./platforms/bale/client";
-import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, FLOW_PROFILE, FLOW_RECOVERY } from "./core/handlers";
+import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, createHubKeyboard, formsKeyboard, fieldTypeKeyboard, FLOW_PROFILE, FLOW_RECOVERY, FLOW_FORM_BUILDER, FORM_FIELD_TYPES } from "./core/handlers";
 import { FIELD_BY_KEY, displayValue, canonicalPhone, parseBirthday, toLatinDigits, toPersianDigits } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
+import { createForm, createFormVersion, getFormWithDefinition, listFormsByCreator } from "./db/forms";
+import { validateFormDefinition, type FormDefinition, type FormFieldDefinition, type FormFieldType } from "./core/forms";
 import { PLATFORM_LABEL_FA, otherPlatform, type Platform } from "./core/types";
 import type { IncomingCallback, IncomingMessage, OutgoingMessage } from "./core/types";
 
@@ -128,6 +130,124 @@ async function notifyOwner(env: Env, ticket: { id: string; platform: string; old
   }
 }
 
+async function formsPanel(env: Env, chatId: string, userId: string): Promise<OutgoingMessage> {
+  const forms = await listFormsByCreator(env.DB, userId);
+  const rows = forms.map((form) => [{ label: `${form.title} — نسخه ${form.currentVersion}`, callbackData: `fprev:${form.id}` }]);
+  if (rows.length) rows.push([{ label: fa.createForm, callbackData: cb.createForm }]);
+  rows.push([{ label: fa.back, callbackData: cb.create }]);
+  return {
+    chatId,
+    text: forms.length ? fa.crumbLine(fa.crumbForms, fa.myForms) : fa.crumbLine(fa.crumbForms, fa.formsEmpty),
+    html: fa.crumbLineHtml(fa.crumbForms, forms.length ? `<h3>📋 فرم‌های من</h3>` : `<h3>📋 فرم‌های من</h3><p>${fa.formsEmpty}</p>`),
+    keyboard: rows,
+  };
+}
+
+/**
+ * Form-builder steps that need free text. The state machine stores only the
+ * current draft field; every completed question is appended through
+ * createFormVersion(), so previous versions remain immutable (PLAN §5.2).
+ */
+async function advanceFormBuilder(
+  env: Env,
+  client: BotClient,
+  incoming: IncomingMessage,
+  userId: string,
+  flow: { step: string; context: Record<string, unknown> },
+): Promise<boolean> {
+  const text = incoming.text.trim();
+  const context = flow.context;
+  if (flow.step === "await_title") {
+    if (text.length < 2 || text.length > 80) {
+      await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فرم باید بین ۲ تا ۸۰ کاراکتر باشد." });
+      return true;
+    }
+    await saveFlow(env.DB, userId, incoming.platform, {
+      flow: FLOW_FORM_BUILDER,
+      step: "await_description",
+      context: { title: text },
+    });
+    await client.sendMessage({ chatId: incoming.chatId, text: fa.formAskDescription });
+    return true;
+  }
+
+  if (flow.step === "await_description") {
+    const title = typeof context.title === "string" ? context.title : "";
+    const description = text === "-" ? undefined : text;
+    const created = await createForm(env.DB, userId, title, {
+      fields: [{ stableKey: "intro", label: "مقدمه", type: "info", required: false }],
+    }, description);
+    await saveFlow(env.DB, userId, incoming.platform, {
+      flow: FLOW_FORM_BUILDER,
+      step: "choose_field",
+      context: { formId: created.id, formTitle: title },
+    });
+    await client.sendMessage({
+      chatId: incoming.chatId,
+      text: `${fa.formCreated(title)}\n\n${fa.formFieldsReady}`,
+      keyboard: fieldTypeKeyboard(),
+    });
+    return true;
+  }
+
+  if (flow.step === "await_label") {
+    const fieldType = context.fieldType as FormFieldType | undefined;
+    const existingFields = Array.isArray(context.existingFields) ? (context.existingFields as FormFieldDefinition[]) : [];
+    if (!fieldType) return false;
+    if (text.length < 1 || text.length > 200) {
+      await client.sendMessage({ chatId: incoming.chatId, text: "متن سوال باید بین ۱ تا ۲۰۰ کاراکتر باشد." });
+      return true;
+    }
+    await saveFlow(env.DB, userId, incoming.platform, {
+      flow: FLOW_FORM_BUILDER,
+      step: "await_required",
+      context: { ...context, label: text, draftFields: existingFields },
+    });
+    await client.sendMessage({
+      chatId: incoming.chatId,
+      text: fa.formAskRequired,
+      keyboard: [[{ label: fa.requiredYes, callbackData: cb.fieldType }, { label: fa.requiredNo, callbackData: cb.fieldType }]],
+    });
+    return true;
+  }
+
+  if (flow.step === "await_options") {
+    const draftFields = Array.isArray(context.draftFields) ? (context.draftFields as FormFieldDefinition[]) : [];
+    const options = text.split(/[,،]/).map((item) => item.trim()).filter(Boolean);
+    if (options.length < 2) {
+      await client.sendMessage({ chatId: incoming.chatId, text: fa.formAskOptions });
+      return true;
+    }
+    const formId = typeof context.formId === "string" ? context.formId : undefined;
+    if (!formId) return false;
+    const existing = await getFormWithDefinition(env.DB, formId);
+    if (!existing) return false;
+    const draft: FormFieldDefinition = {
+      stableKey: `field_${existing.definition.fields.length + draftFields.length + 1}`,
+      label: typeof context.label === "string" ? context.label : "سوال",
+      type: context.fieldType as FormFieldType,
+      required: context.required === true,
+      options,
+      sortOrder: existing.definition.fields.length + draftFields.length,
+    };
+    const nextDefinition: FormDefinition = { fields: [...existing.definition.fields, ...draftFields, draft] };
+    createFormVersion(env.DB, formId, nextDefinition).catch(() => undefined);
+    await saveFlow(env.DB, userId, incoming.platform, {
+      flow: FLOW_FORM_BUILDER,
+      step: "choose_field",
+      context: { formId },
+    });
+    await client.sendMessage({
+      chatId: incoming.chatId,
+      text: fa.formSavedField(draft.label),
+      keyboard: fieldTypeKeyboard(),
+    });
+    return true;
+  }
+
+  return false;
+}
+
 async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate): Promise<void> {
   const client = makeClient(env, platform);
   if (!client) return; // platform not configured
@@ -163,10 +283,13 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
 
     const user = await ensureUser(env.DB, incoming);
     const userId = user.id;
+    const flow = await getFlow(env.DB, userId, platform);
 
+    if (flow?.flow === FLOW_FORM_BUILDER && !text.startsWith("/")) {
+      if (await advanceFormBuilder(env, client, incoming, userId, flow)) return;
+    }
     // Recovery wizard (two steps; ↩️ button returns to previous screen).
     // ask_old → advanced; ask_reason → back to ask_old (Option A).
-    const flow = await getFlow(env.DB, userId, platform);
     if (flow?.flow === FLOW_RECOVERY) {
       if (flow.step === "await_old" && !text.startsWith("/")) {
         const oldId = text.replace(/^@/, "").trim();
@@ -319,6 +442,56 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     const parsed = parseCallback(incoming.data);
 
     // Edit grid needs the live profile for ✅/❌ statuses (handlers.ts is DB-free).
+    if (parsed.kind === "create") {
+      await editOrSend(client, chatId, messageId, {
+        text: fa.crumbLine(fa.crumbCreate, fa.createActivity),
+        html: fa.crumbLineHtml(fa.crumbCreate, `<h3>➕ ساخت فعالیت</h3><p>برای ساخت فعالیت، اول فرم ثبت‌نام آن را بسازید.</p>`),
+        keyboard: createHubKeyboard(),
+      });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "myForms") {
+      const forms = await listFormsByCreator(env.DB, userId);
+      const rows = forms.map((form) => [{ label: `${form.title} — نسخه ${form.currentVersion}`, callbackData: `fprev:${form.id}` }]);
+      if (rows.length) rows.push([{ label: fa.createForm, callbackData: cb.createForm }]);
+      rows.push([{ label: fa.back, callbackData: cb.create }]);
+      await editOrSend(client, chatId, messageId, {
+        text: forms.length ? fa.crumbLine(fa.crumbForms, fa.myForms) : fa.crumbLine(fa.crumbForms, fa.formsEmpty),
+        html: fa.crumbLineHtml(fa.crumbForms, forms.length ? `<h3>📋 فرم‌های من</h3>` : `<h3>📋 فرم‌های من</h3><p>${fa.formsEmpty}</p>`),
+        keyboard: rows,
+      });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "createForm") {
+      await saveFlow(env.DB, userId, platform, {
+        flow: FLOW_FORM_BUILDER,
+        step: "await_title",
+        context: {},
+      });
+      await editOrSend(client, chatId, messageId, {
+        text: fa.crumbLine(fa.crumbForms, fa.formAskTitle),
+        html: fa.crumbLineHtml(fa.crumbForms, `<h3>📝 ساخت فرم جدید</h3><p>${fa.formAskTitle}</p>`),
+        keyboard: [[{ label: fa.back, callbackData: cb.myForms }]],
+      });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "fieldType") {
+      await saveFlow(env.DB, userId, platform, {
+        flow: FLOW_FORM_BUILDER,
+        step: "await_field_type",
+        context: {},
+      });
+      await editOrSend(client, chatId, messageId, {
+        text: fa.crumbLine(fa.crumbForms, fa.formFieldType),
+        html: fa.crumbLineHtml(fa.crumbForms, `<h3>➕ افزودن سوال</h3><p>${fa.formFieldType}</p>`),
+        keyboard: fieldTypeKeyboard(),
+      });
+      await answer();
+      return;
+    }
     if (parsed.kind === "editProfile") {
       const profile = await getProfile(env.DB, userId);
       await editOrSend(client, chatId, messageId, {
