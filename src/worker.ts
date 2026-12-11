@@ -11,9 +11,9 @@ import { jalaliToIso, isoToJalali, isPublishable } from "./core/events";
 import { createEvent, getEventWithAssociations, getOrganizationRole, listEventsByCreator, listOrganizations, listOrganizationsForUser, listPublishedEventsByOrganization, listTags, listPendingApprovals, setEventOrganization, updateEvent, publishEvent, unpublishEvent, cancelEvent, setEventHidden, decideAssociation, createOrganization, addOrganizationMember, searchDiscoverableEvents, type StoredEventWithAssociations } from "./db/events";
 import { FIELD_BY_KEY, ORDERED_FIELDS, displayValue, canonicalPhone, parseBirthday, toLatinDigits, toPersianDigits } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
-import { attachFormToEvent, createForm, createFormVersion, getFormWithDefinition, listFormsByCreator, listFormsByEvent, listUnattachedFormsByCreator, updateFormMeta } from "./db/forms";
+import { createForm, createFormVersion, getFormWithDefinition, listFormsByCreator, listFormsByEvent, updateFormMeta } from "./db/forms";
 import { deleteFormField, managedFields, moveFormField, nextStableKey, validateFormDefinition, type FormDefinition, type FormFieldDefinition, type FormFieldType } from "./core/forms";
-import { fieldListKeyboard, formFieldDeleteKeyboard, formFieldKeyboard, numberedFieldLines } from "./core/handlers";
+import { eventDatesKeyboard, fieldListKeyboard, formFieldDeleteKeyboard, formFieldDeleteKeyboard2, formFieldKeyboard, numberedFieldLines } from "./core/handlers";
 import { PLATFORM_LABEL_FA, otherPlatform, type Platform } from "./core/types";
 import type { IncomingCallback, IncomingMessage, OutgoingMessage } from "./core/types";
 
@@ -154,7 +154,7 @@ async function formHomePanel(env: Env, chatId: string, userId: string, formId: s
     chatId,
     text: fa.crumbLine(fa.crumbForms, `${fa.formHome}: ${form.title}`),
     html: fa.crumbLineHtml(fa.crumbForms, `<h3>📝 ${form.title}</h3><p>${fa.formFieldsReady}</p>`),
-    keyboard: formHomeKeyboard(formId, form.eventId),
+    keyboard: formHomeKeyboard(formId, form.eventId, { hasIntro: !!form.description, hasOutro: !!form.outro }),
   };
 }
 
@@ -238,7 +238,8 @@ function profileSelectionFields(selected: string[]): FormFieldDefinition[] {
 
 function escHtml(s: string): string { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
 
-function eventDateText(iso: string): string {
+function eventDateText(iso: string | null): string {
+  if (!iso) return "";
   const j = isoToJalali(iso);
   if (!j) return iso;
   const months = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
@@ -250,8 +251,8 @@ function eventDateText(iso: string): string {
 function eventSummaryText(e: StoredEventWithAssociations): string {
   const lines = [
     `📌 ${e.title}`,
-    `🗓️ شروع: ${eventDateText(e.startsAt)}`,
-    `🗓️ پایان: ${eventDateText(e.endsAt)}`,
+    e.startsAt ? `🗓️ شروع: ${eventDateText(e.startsAt)}` : null,
+    e.endsAt ? `🗓️ پایان: ${eventDateText(e.endsAt)}` : null,
     e.location ? `📍 ${e.location}` : null,
     e.description ? `\n${e.description}` : null,
     e.tags.length ? `\n🏷️ ${e.tags.join("، ")}` : null,
@@ -262,7 +263,7 @@ function eventSummaryText(e: StoredEventWithAssociations): string {
 }
 
 function eventSummaryHtml(e: StoredEventWithAssociations): string {
-  return `<h3>📌 ${escHtml(e.title)}</h3><p>🗓️ شروع: ${escHtml(eventDateText(e.startsAt))}</p><p>🗓️ پایان: ${escHtml(eventDateText(e.endsAt))}</p>${e.location ? `<p>📍 ${escHtml(e.location)}</p>` : ""}${e.description ? `<p>${escHtml(e.description)}</p>` : ""}${e.tags.length ? `<p>🏷️ ${escHtml(e.tags.join("، "))}</p>` : ""}<p>👥 ظرفیت: ${e.capacityMode === "fixed" ? toPersianDigits(String(e.capacity ?? 0)) : fa.capacityUnlimited}</p>${e.supportContact ? `<p>📞 پشتیبانی: ${escHtml(e.supportContact)}</p>` : ""}`;
+  return `<h3>📌 ${escHtml(e.title)}</h3>${e.startsAt ? `<p>🗓️ شروع: ${escHtml(eventDateText(e.startsAt))}</p>` : ""}${e.endsAt ? `<p>🗓️ پایان: ${escHtml(eventDateText(e.endsAt))}</p>` : ""}${e.location ? `<p>📍 ${escHtml(e.location)}</p>` : ""}${e.description ? `<p>${escHtml(e.description)}</p>` : ""}${e.tags.length ? `<p>🏷️ ${escHtml(e.tags.join("، "))}</p>` : ""}<p>👥 ظرفیت: ${e.capacityMode === "fixed" ? toPersianDigits(String(e.capacity ?? 0)) : fa.capacityUnlimited}</p>${e.supportContact ? `<p>📞 پشتیبانی: ${escHtml(e.supportContact)}</p>` : ""}`;
 }
 
 async function eventHomePanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
@@ -275,7 +276,20 @@ async function eventHomePanel(env: Env, chatId: string, userId: string, eventId:
     chatId,
     text: fa.crumbLine(fa.crumbEvents, `${eventSummaryText(e)}\n\nوضعیت: ${status}${approvals ? `\nسازمان‌ها: ${approvals}` : ""}\n\n📝 فرم‌ها: ${toPersianDigits(String(forms.length))}`),
     html: fa.crumbLineHtml(fa.crumbEvents, `${eventSummaryHtml(e)}<p>وضعیت: ${status}</p>`),
-    keyboard: eventHomeKeyboard(eventId, { published: e.status === "published", cancelled: e.status === "cancelled" }),
+    keyboard: eventHomeKeyboard(eventId, {
+      published: e.status === "published",
+      cancelled: e.status === "cancelled",
+      filled: [
+        "title",
+        ...(e.description ? ["description"] : []),
+        ...(e.location ? ["location"] : []),
+        ...(e.startsAt ? ["startsAt"] : []),
+        ...(e.endsAt ? ["endsAt"] : []),
+        ...(e.capacityMode === "fixed" ? ["capacity"] : []),
+        ...(e.tags.length ? ["tags"] : []),
+        ...(e.supportContact ? ["support"] : []),
+      ],
+    }),
   };
 }
 
@@ -301,7 +315,7 @@ async function myEventsPanel(env: Env, chatId: string, userId: string): Promise<
 async function discoveryPanel(env: Env, chatId: string, selectedTags: string[]): Promise<OutgoingMessage> {
   const found = await searchDiscoverableEvents(env.DB, selectedTags);
   const allTags = await listTags(env.DB);
-  const rows: OutgoingMessage["keyboard"] = found.map((e) => [{ label: `${e.title} — ${eventDateText(e.startsAt)}`, callbackData: `${cb.eventDetail}:${e.id}` }]);
+  const rows: OutgoingMessage["keyboard"] = found.map((e) => [{ label: e.startsAt ? `${e.title} — ${eventDateText(e.startsAt)}` : e.title, callbackData: `${cb.eventDetail}:${e.id}` }]);
   if (allTags.length) rows.push([{ label: fa.findTagsButton, callbackData: cb.findTags }]);
   rows.push([{ label: fa.back, callbackData: cb.menu }]);
   return {
@@ -347,17 +361,19 @@ async function orgHomePanel(env: Env, chatId: string, orgId: string): Promise<Ou
   return { chatId, text: fa.crumbLine(fa.crumbInfo, `${org.name}\n\n${body}`), html: fa.crumbLineHtml(fa.crumbInfo, `<h3>🏢 ${escHtml(org.name)}</h3><p>${body}</p>`), keyboard: rows };
 }
 
-async function eventFormsPanel(env: Env, chatId: string, userId: string, eventId: string): Promise<OutgoingMessage | null> {
+async function eventFormsPanel(env: Env, chatId: string, userId: string, eventId: string, page = 0): Promise<OutgoingMessage | null> {
   const event = await getEventWithAssociations(env.DB, eventId);
   if (!event || event.creatorUserId !== userId) return null;
-  const attached = await listFormsByEvent(env.DB, eventId);
-  const attachable = await listUnattachedFormsByCreator(env.DB, userId);
-  const empty = !attached.length && !attachable.length;
+  const all = await listFormsByEvent(env.DB, eventId);
+  const perPage = 5;
+  const totalPages = Math.max(1, Math.ceil(all.length / perPage));
+  const safePage = Math.min(Math.max(0, page), totalPages - 1);
+  const pageForms = all.slice(safePage * perPage, safePage * perPage + perPage);
   return {
     chatId,
-    text: fa.crumbLine(fa.crumbEvents, `${fa.eventForms}\n\n${fa.eventFormsHint}${empty ? `\n${fa.eventFormsEmpty}` : ""}${attachable.length ? `\n\n${fa.eventFormAttachHint}` : ""}`),
-    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>📝 ${fa.eventForms}</h3><p>${fa.eventFormsHint}</p>${empty ? `<p>${fa.eventFormsEmpty}</p>` : ""}`),
-    keyboard: eventFormsKeyboard(eventId, attached, attachable),
+    text: fa.crumbLine(fa.crumbEvents, `${fa.eventForms}\n\n${fa.eventFormsHint}${all.length ? "" : `\n${fa.eventFormsEmpty}`}`),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>📝 ${fa.eventForms}</h3><p>${fa.eventFormsHint}</p>${all.length ? "" : `<p>${fa.eventFormsEmpty}</p>`}`),
+    keyboard: eventFormsKeyboard(eventId, pageForms, safePage, totalPages),
   };
 }
 
@@ -455,8 +471,8 @@ async function advanceFormBuilder(
     // only become relevant at publish time (event home → سازمان‌ها).
     const created = await createEvent(env.DB, userId, {
       title: text,
-      startsAt: "2027-01-01T10:00:00.000Z",
-      endsAt: "2027-01-01T12:00:00.000Z",
+      startsAt: null,
+      endsAt: null,
       durationPattern: "one_day",
       capacityMode: "unlimited",
       organizationIds: [],
@@ -507,29 +523,28 @@ async function advanceFormBuilder(
     if (!eventId || !which) return false;
     const event = await getEventWithAssociations(env.DB, eventId);
     if (!event || event.creatorUserId !== userId) return false;
-    const cleared = text === "—" || text === "-";
     const patch: Parameters<typeof updateEvent>[2] = {};
     if (which === "title") {
       if (text.length < 2 || text.length > 120) { await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فعالیت باید بین ۲ تا ۱۲۰ کاراکتر باشد." }); return true; }
       patch.title = text;
     } else if (which === "description") {
-      patch.description = cleared ? null : text.slice(0, 2000);
+      patch.description = text.slice(0, 2000);
     } else if (which === "location") {
-      patch.location = cleared ? null : text.slice(0, 200);
+      patch.location = text.slice(0, 200);
     } else if (which === "starts_at" || which === "ends_at") {
       const iso = jalaliToIso(text);
       if (!iso) { await client.sendMessage({ chatId: incoming.chatId, text: "تاریخ شمسی معتبر بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰)." }); return true; }
       patch[which === "starts_at" ? "startsAt" : "endsAt"] = iso;
     } else if (which === "capacity") {
       const digits = text.replace(/[۰-۹٠-٩]/g, (ch) => String(ch.charCodeAt(0) - (ch.charCodeAt(0) >= 0x06f0 ? 0x06f0 : 0x0660)));
-      if (text === "نامحدود" || cleared) { patch.capacityMode = "unlimited"; patch.capacity = null; }
+      if (text === "نامحدود") { patch.capacityMode = "unlimited"; patch.capacity = null; }
       else if (/^\d+$/.test(digits) && Number(digits) > 0) { patch.capacityMode = "fixed"; patch.capacity = Number(digits); }
       else { await client.sendMessage({ chatId: incoming.chatId, text: fa.eventAskCapacity }); return true; }
     } else if (which === "tags") {
-      patch.tags = cleared ? [] : text.split(/[,،]/).map((t) => t.trim()).filter(Boolean).slice(0, 10);
+      patch.tags = text.split(/[,،]/).map((t) => t.trim()).filter(Boolean).slice(0, 10);
     } else if (which === "support") {
-      if (!cleared && !/^@[A-Za-z0-9_]{5,32}$/.test(text)) { await client.sendMessage({ chatId: incoming.chatId, text: "آیدی باید به شکل @username باشد." }); return true; }
-      patch.supportContact = cleared ? null : text;
+      if (!/^@[A-Za-z0-9_]{5,32}$/.test(text)) { await client.sendMessage({ chatId: incoming.chatId, text: "آیدی باید به شکل @username باشد." }); return true; }
+      patch.supportContact = text;
     } else {
       return false;
     }
@@ -546,7 +561,6 @@ async function advanceFormBuilder(
     const formId = typeof context.formId === "string" ? context.formId : undefined;
     const which = flow.step === "await_meta_title" ? "title" : flow.step === "await_meta_intro" ? "intro" : "outro";
     if (!formId) return false;
-    const cleared = text === "—" || text === "-";
     if (which === "title") {
       if (text.length < 2 || text.length > 80) {
         await client.sendMessage({ chatId: incoming.chatId, text: "عنوان فرم باید بین ۲ تا ۸۰ کاراکتر باشد." });
@@ -554,17 +568,17 @@ async function advanceFormBuilder(
       }
       await updateFormMeta(env.DB, formId, { title: text });
     } else if (which === "intro") {
-      if (!cleared && text.length > 1000) {
+      if (text.length > 1000) {
         await client.sendMessage({ chatId: incoming.chatId, text: "مقدمه حداکثر ۱۰۰۰ کاراکتر می‌تواند باشد." });
         return true;
       }
-      await updateFormMeta(env.DB, formId, { description: cleared ? null : text });
+      await updateFormMeta(env.DB, formId, { description: text });
     } else {
-      if (!cleared && text.length > 1000) {
+      if (text.length > 1000) {
         await client.sendMessage({ chatId: incoming.chatId, text: "متن پایان حداکثر ۱۰۰۰ کاراکتر می‌تواند باشد." });
         return true;
       }
-      await updateFormMeta(env.DB, formId, { outro: cleared ? null : text });
+      await updateFormMeta(env.DB, formId, { outro: text });
     }
     const home = await formHomePanel(env, incoming.chatId, userId, formId);
     await clearFlow(env.DB, userId, incoming.platform);
@@ -919,8 +933,8 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "eventForms") {
-      await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "event_forms", context: { eventId: parsed.eventId } });
-      const panel = await eventFormsPanel(env, chatId, userId, parsed.eventId);
+      await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "event_forms", context: { eventId: parsed.eventId, page: parsed.page } });
+      const panel = await eventFormsPanel(env, chatId, userId, parsed.eventId, parsed.page);
       if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventFormEmpty, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
       await answer();
       return;
@@ -939,22 +953,6 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         html: fa.crumbLineHtml(fa.crumbForms, `<h3>📝 ساخت فرم جدید</h3><p>${fa.formAskTitle}</p>`),
         keyboard: [[{ label: fa.back, callbackData: `${cb.eventForms}:${eventId}` }]],
       });
-      await answer();
-      return;
-    }
-    if (parsed.kind === "eventFormAttach") {
-      const prev = await getFlow(env.DB, userId, platform);
-      const eventId = prev?.flow === FLOW_EVENT_BUILDER && typeof prev.context.eventId === "string" ? prev.context.eventId : undefined;
-      if (eventId) {
-        const form = await getFormWithDefinition(env.DB, parsed.formId);
-        const event = await getEventWithAssociations(env.DB, eventId);
-        if (form && event && form.creatorUserId === userId && event.creatorUserId === userId) {
-          await attachFormToEvent(env.DB, form.id, eventId);
-          await updateEvent(env.DB, eventId, { formId: form.id });
-        }
-        const panel = await eventFormsPanel(env, chatId, userId, eventId);
-        if (panel) await editOrSend(client, chatId, messageId, panel);
-      }
       await answer();
       return;
     }
@@ -986,10 +984,73 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       } else if (parsed.which === "form") {
         const panel = await eventFormsPanel(env, chatId, userId, parsed.eventId);
         if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventFormEmpty, keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+      } else if (parsed.which === "dates") {
+        await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "event_dates", context: { eventId: parsed.eventId } });
+        const cur = [
+          `${fa.eventEditStart}: ${event.startsAt ? eventDateText(event.startsAt) : fa.noValueYet}`,
+          `${fa.eventEditEnd}: ${event.endsAt ? eventDateText(event.endsAt) : fa.noValueYet}`,
+        ].join("\n");
+        await editOrSend(client, chatId, messageId, {
+          text: fa.crumbLine(fa.crumbEvents, cur),
+          html: fa.crumbLineHtml(fa.crumbEvents, `<h3>🗓️ ${fa.eventEditDates}</h3><p>${escHtml(cur.replace(/\n/g, "<br>"))}</p>`),
+          keyboard: eventDatesKeyboard(parsed.eventId, !!event.startsAt, !!event.endsAt),
+        });
       } else {
         const prompt = parsed.which === "title" ? fa.eventAskTitle : parsed.which === "description" ? fa.eventAskDesc : parsed.which === "location" ? fa.eventAskLocation : parsed.which === "starts_at" ? fa.eventAskStart : parsed.which === "ends_at" ? fa.eventAskEnd : parsed.which === "capacity" ? fa.eventAskCapacity : parsed.which === "tags" ? fa.eventAskTags : fa.eventAskSupport;
+        const current =
+          parsed.which === "title" ? event.title :
+          parsed.which === "description" ? event.description :
+          parsed.which === "location" ? event.location :
+          parsed.which === "starts_at" ? (event.startsAt ? eventDateText(event.startsAt) : null) :
+          parsed.which === "ends_at" ? (event.endsAt ? eventDateText(event.endsAt) : null) :
+          parsed.which === "capacity" ? (event.capacityMode === "fixed" ? toPersianDigits(String(event.capacity ?? 0)) : fa.capacityUnlimited) :
+          parsed.which === "tags" ? (event.tags.length ? event.tags.join("، ") : null) :
+          event.supportContact;
+        const clearable = parsed.which !== "title";
+        const hasValue = parsed.which === "capacity" ? event.capacityMode === "fixed" : !!current;
         await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_event_edit", context: { eventId: parsed.eventId, which: parsed.which } });
-        await editOrSend(client, chatId, messageId, { text: fa.crumbLine(fa.crumbEvents, prompt), html: fa.crumbLineHtml(fa.crumbEvents, `<h3>✏️ ${prompt}</h3>`), keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }]] });
+        const kb: OutgoingMessage["keyboard"] = [];
+        if (clearable && hasValue) kb.push([{ label: fa.clearField, callbackData: cb.eventClear1, style: "danger" }]);
+        kb.push([{ label: fa.back, callbackData: parsed.which === "starts_at" || parsed.which === "ends_at" ? `${cb.eventEdit}:dates:${parsed.eventId}` : `${cb.eventHome}:${parsed.eventId}` }]);
+        await editOrSend(client, chatId, messageId, {
+          text: fa.crumbLine(fa.crumbEvents, `${current ? `${fa.currentValue(current)}\n\n` : ""}${prompt}`),
+          html: fa.crumbLineHtml(fa.crumbEvents, `${current ? `<p>${fa.currentValue(escHtml(current))}</p>` : ""}<h3>✏️ ${escHtml(prompt)}</h3>`),
+          keyboard: kb,
+        });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "eventClear1" || parsed.kind === "eventClear2" || parsed.kind === "eventClearExec") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const eventId = typeof flow?.context.eventId === "string" ? flow.context.eventId : undefined;
+      const which = typeof flow?.context.which === "string" ? flow.context.which : "";
+      if (eventId) {
+        if (parsed.kind === "eventClearExec") {
+          const clearedPatch: Parameters<typeof updateEvent>[2] =
+            which === "description" ? { description: null } :
+            which === "location" ? { location: null } :
+            which === "starts_at" ? { startsAt: null } :
+            which === "ends_at" ? { endsAt: null } :
+            which === "capacity" ? { capacityMode: "unlimited", capacity: null } :
+            which === "tags" ? { tags: [] } :
+            which === "support" ? { supportContact: null } : {};
+          await updateEvent(env.DB, eventId, clearedPatch, userId).catch(() => undefined);
+          await clearFlow(env.DB, userId, platform);
+          const panel = await eventHomePanel(env, chatId, userId, eventId);
+          if (panel) await editOrSend(client, chatId, messageId, { text: fa.eventSaved, keyboard: panel.keyboard });
+        } else {
+          const ask = parsed.kind === "eventClear1" ? fa.clearAsk1 : fa.clearAsk2;
+          const btn = parsed.kind === "eventClear1"
+            ? { label: fa.clearConfirm1, callbackData: cb.eventClear2, style: "danger" as const }
+            : { label: fa.clearConfirm2, callbackData: cb.eventClearExec, style: "danger" as const };
+          await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: parsed.kind === "eventClear1" ? "await_event_clear1" : "await_event_clear2", context: { eventId, which } });
+          await editOrSend(client, chatId, messageId, {
+            text: fa.crumbLine(fa.crumbEvents, ask),
+            html: fa.crumbLineHtml(fa.crumbEvents, `<h3>⚠️ ${ask}</h3>`),
+            keyboard: [[btn], [{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]],
+          });
+        }
       }
       await answer();
       return;
@@ -1033,6 +1094,19 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         const panel = await eventHomePanel(env, chatId, userId, parsed.eventId);
         if (panel) await editOrSend(client, chatId, messageId, { text: fa.eventUnpublished, keyboard: panel.keyboard });
       }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "eventCancelAsk" || parsed.kind === "eventCancelAsk2") {
+      const ask = parsed.kind === "eventCancelAsk" ? fa.eventCancelAsk1 : fa.eventCancelAsk2;
+      const btn = parsed.kind === "eventCancelAsk"
+        ? { label: fa.eventCancelConfirm, callbackData: `${cb.eventCancelAsk}:${parsed.eventId}`, style: "danger" as const }
+        : { label: fa.eventCancelFinal, callbackData: `${cb.eventCancelConfirm}:${parsed.eventId}`, style: "danger" as const };
+      await editOrSend(client, chatId, messageId, {
+        text: fa.crumbLine(fa.crumbEvents, ask),
+        html: fa.crumbLineHtml(fa.crumbEvents, `<h3>⚠️ ${ask}</h3>`),
+        keyboard: [[btn], [{ label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }]],
+      });
       await answer();
       return;
     }
@@ -1220,8 +1294,8 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       if (formId) {
         if (parsed.action === "delete") {
           await editOrSend(client, chatId, messageId, {
-            text: fa.crumbLine(fa.crumbForms, fa.formDeleteField),
-            html: fa.crumbLineHtml(fa.crumbForms, `<h3>🗑️ ${fa.formDeleteField}</h3>`),
+            text: fa.crumbLine(fa.crumbForms, fa.formDeleteAsk1),
+            html: fa.crumbLineHtml(fa.crumbForms, `<h3>🗑️ ${fa.formDeleteAsk1}</h3>`),
             keyboard: formFieldDeleteKeyboard(parsed.stableKey),
           });
           await answer();
@@ -1243,6 +1317,15 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "formFieldDeleteConfirm") {
+      await editOrSend(client, chatId, messageId, {
+        text: fa.crumbLine(fa.crumbForms, fa.formDeleteAsk2),
+        html: fa.crumbLineHtml(fa.crumbForms, `<h3>🗑️ ${fa.formDeleteAsk2}</h3>`),
+        keyboard: formFieldDeleteKeyboard2(parsed.stableKey),
+      });
+      await answer();
+      return;
+    }
+    if (parsed.kind === "formFieldDeleteConfirm2") {
       const flow = await getFlow(env.DB, userId, platform);
       const formId = typeof flow?.context.formId === "string" ? flow.context.formId : undefined;
       if (formId) {
@@ -1268,16 +1351,48 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         await editOrSend(client, chatId, messageId, { text: "این فرم پیدا نشد.", keyboard: [[{ label: fa.back, callbackData: cb.myForms }]] });
       } else {
         const prompt = parsed.which === "title" ? fa.formAskMetaTitle : parsed.which === "intro" ? fa.formAskMetaIntro : fa.formAskMetaOutro;
+        const current = parsed.which === "title" ? form.title : parsed.which === "intro" ? form.description : form.outro;
         await saveFlow(env.DB, userId, platform, {
           flow: FLOW_FORM_BUILDER,
           step: parsed.which === "title" ? "await_meta_title" : parsed.which === "intro" ? "await_meta_intro" : "await_meta_outro",
-          context: { formId: parsed.formId },
+          context: { formId: parsed.formId, which: parsed.which },
         });
+        const kb: OutgoingMessage["keyboard"] = [];
+        if (parsed.which !== "title" && current) kb.push([{ label: fa.clearField, callbackData: cb.formMetaClear1, style: "danger" }]);
+        kb.push([{ label: fa.back, callbackData: `${cb.formHome}:${parsed.formId}` }]);
         await editOrSend(client, chatId, messageId, {
-          text: fa.crumbLine(fa.crumbForms, prompt),
-          html: fa.crumbLineHtml(fa.crumbForms, `<h3>✏️ ${prompt}</h3>`),
-          keyboard: [[{ label: fa.back, callbackData: `${cb.formHome}:${parsed.formId}` }]],
+          text: fa.crumbLine(fa.crumbForms, `${current ? `${fa.currentValue(current)}
+
+` : ""}${prompt}`),
+          html: fa.crumbLineHtml(fa.crumbForms, `${current ? `<p>${fa.currentValue(escHtml(current))}</p>` : ""}<h3>✏️ ${escHtml(prompt)}</h3>`),
+          keyboard: kb,
         });
+      }
+      await answer();
+      return;
+    }
+    if (parsed.kind === "formMetaClear1" || parsed.kind === "formMetaClear2" || parsed.kind === "formMetaClearExec") {
+      const flow = await getFlow(env.DB, userId, platform);
+      const formId = typeof flow?.context.formId === "string" ? flow.context.formId : undefined;
+      const which = typeof flow?.context.which === "string" ? flow.context.which : "";
+      if (formId) {
+        if (parsed.kind === "formMetaClearExec") {
+          if (which === "intro") await updateFormMeta(env.DB, formId, { description: null });
+          else if (which === "outro") await updateFormMeta(env.DB, formId, { outro: null });
+          const home = await formHomePanel(env, chatId, userId, formId);
+          await clearFlow(env.DB, userId, platform);
+          if (home) await editOrSend(client, chatId, messageId, { text: fa.formMetaSaved, keyboard: home.keyboard });
+        } else {
+          const ask = parsed.kind === "formMetaClear1" ? fa.clearAsk1 : fa.clearAsk2;
+          const btn = parsed.kind === "formMetaClear1"
+            ? { label: fa.clearConfirm1, callbackData: cb.formMetaClear2, style: "danger" as const }
+            : { label: fa.clearConfirm2, callbackData: cb.formMetaClearExec, style: "danger" as const };
+          await editOrSend(client, chatId, messageId, {
+            text: fa.crumbLine(fa.crumbForms, ask),
+            html: fa.crumbLineHtml(fa.crumbForms, `<h3>⚠️ ${ask}</h3>`),
+            keyboard: [[btn], [{ label: fa.back, callbackData: `${cb.formHome}:${formId}` }]],
+          });
+        }
       }
       await answer();
       return;
@@ -1441,11 +1556,16 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const field = FIELD_BY_KEY.get(parsed.key);
       if (field?.kind === "text") {
         await saveFlow(env.DB, userId, platform, { flow: FLOW_PROFILE, step: "await_text", context: { field: field.key } });
+        const profileNow = await getProfile(env.DB, userId);
+        const currentDisp = profileNow[field.key] ? displayValue(field, profileNow[field.key]) : null;
+        const withCurrent = (plain: string, html: string) => ({
+          text: currentDisp ? `${fa.currentValue(currentDisp)}\n\n${plain}` : plain,
+          html: currentDisp ? `${fa.currentValue(escHtml(currentDisp))}<p>${html}</p>` : html,
+        });
         // Special prompts for year / birthday (each with its example).
         if (field.key === "entry_year") {
           await editOrSend(client, chatId, messageId, {
-            text: fa.entryYearPrompt,
-            html: fa.entryYearPromptHtml,
+            ...withCurrent(fa.entryYearPrompt, fa.entryYearPromptHtml),
             keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]],
           });
           await answer();
@@ -1453,15 +1573,14 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         }
         if (field.key === "date_of_birth") {
           await editOrSend(client, chatId, messageId, {
-            text: fa.dobPrompt,
-            html: fa.dobPromptHtml,
+            ...withCurrent(fa.dobPrompt, fa.dobPromptHtml),
             keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]],
           });
           await answer();
           return;
         }
         await editOrSend(client, chatId, messageId, {
-          text: `${field.labelFa} را وارد کنید:`,
+          text: currentDisp ? `${fa.currentValue(currentDisp)}\n\n${field.labelFa} را وارد کنید:` : `${field.labelFa} را وارد کنید:`,
           keyboard: [[{ label: fa.backToEditGrid, callbackData: cb.editProfile }]],
         });
         await answer();

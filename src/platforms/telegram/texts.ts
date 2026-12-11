@@ -69,12 +69,12 @@ export const fa = {
   formsEmpty: "فرم‌ها فقط داخل فعالیت ساخته می‌شوند. از «🎪 فعالیت‌های من» یک فعالیت را باز کنید.",
   formsTitle: "📋 فرم‌های من",
   formFieldsList: "📋 لیست سوال‌ها",
-  formEditTitle: "✏️ عنوان فرم",
-  formEditIntro: "✏️ مقدمه",
-  formEditOutro: "✏️ متن پایان",
+  formEditTitle: "عنوان فرم",
+  formEditIntro: "مقدمه",
+  formEditOutro: "متن پایان",
   formAskMetaTitle: "عنوان جدید فرم را بنویسید (۲ تا ۸۰ کاراکتر):",
-  formAskMetaIntro: "متن مقدمه را بنویسید (حداکثر ۱۰۰۰ کاراکتر). برای خالی کردن «—» بنویسید:",
-  formAskMetaOutro: "متن پایان را بنویسید (حداکثر ۱۰۰۰ کاراکتر). برای خالی کردن «—» بنویسید:",
+  formAskMetaIntro: "متن مقدمه را بنویسید (حداکثر ۱۰۰۰ کاراکتر):",
+  formAskMetaOutro: "متن پایان را بنویسید (حداکثر ۱۰۰۰ کاراکتر):",
   formMetaSaved: "✅ ذخیره شد.",
   formMoveUp: "⬆️ یک قدم بالا",
   formMoveDown: "⬇️ یک قدم پایین",
@@ -82,6 +82,18 @@ export const fa = {
   formMoveLast: "⏬ انتقال به انتها",
   formDeleteField: "🗑️ حذف سوال",
   formDeleteConfirm: "🗑️ بله، حذف کن",
+  formDeleteFinal: "🗑️ بله، برای همیشه حذف کن",
+  formDeleteAsk1: "⚠️ این سوال حذف می‌شود. ادامه می‌دهید؟",
+  formDeleteAsk2: "⚠️ مطمئنید؟ این سوال برای همیشه حذف می‌شود.",
+  clearField: "❌ خالی کردن",
+  clearConfirm1: "❌ بله، خالی کن",
+  clearConfirm2: "🗑️ بله، برای همیشه خالی کن",
+  clearAsk1: "⚠️ این مقدار خالی می‌شود. ادامه می‌دهید؟",
+  clearAsk2: "⚠️ مطمئنید؟ این مقدار برای همیشه پاک می‌شود.",
+  currentValue: (value: string) => `مقدار فعلی: ${value}`,
+  noValueYet: "هنوز مقداری ثبت نشده است.",
+  formPagePrev: "⬅️ قبلی",
+  formPageNext: "➡️ بعدی",
   formFieldDeleted: "🗑️ سوال حذف شد.",
   formMoveBlocked: "این جابه‌جایی ترتیب شرطی سوال‌ها را به هم می‌زند؛ اول سوال وابسته را جابه‌جا کنید.",
   formDeleteBlocked: "سوال‌های دیگری به این سوال وابسته‌اند؛ اول شرط آن‌ها را حذف کنید.",
@@ -101,19 +113,19 @@ export const fa = {
   eventsEmpty: "هنوز فعالیتی نساخته‌اید. با «➕ فعالیت جدید» شروع کنید.",
   eventCreated: (title: string) => `✅ فعالیت «${title}» ساخته شد.`,
   eventAskTitle: "عنوان فعالیت را بنویسید (۲ تا ۱۲۰ کاراکتر):",
-  eventEditTitle: "✏️ عنوان فعالیت",
-  eventEditDesc: "✏️ توضیحات",
-  eventEditLocation: "✏️ مکان",
-  eventEditStart: "✏️ تاریخ شروع",
-  eventEditEnd: "✏️ تاریخ پایان",
-  eventEditCapacity: "✏️ ظرفیت",
-  eventEditTags: "✏️ برچسب‌ها",
-  eventEditSupport: "✏️ تماس پشتیبانی",
+  eventEditTitle: "عنوان فعالیت",
+  eventEditDesc: "توضیحات",
+  eventEditLocation: "مکان",
+  eventEditStart: "تاریخ شروع",
+  eventEditEnd: "تاریخ پایان",
+  eventEditDates: "تاریخ‌ها",
+  eventEditCapacity: "ظرفیت",
+  eventEditTags: "برچسب‌ها",
+  eventEditSupport: "تماس پشتیبانی",
   eventEditForm: "📝 فرم ثبت‌نام",
   eventForms: "📝 فرم‌های ثبت‌نام",
   eventFormsEmpty: "این فعالیت هنوز فرمی ندارد.",
-  eventFormsHint: "هر فرم فقط زیر همین فعالیت است؛ ساخت و انتخاب در یک جا.",
-  eventFormAttachHint: "فرم‌های قدیمی بدون فعالیت:",
+  eventFormsHint: "فرم‌ها فقط زیر همین فعالیت‌اند؛ هر فعالیت چند فرم می‌تواند داشته باشد.",
   findTagsButton: "🏷️ فیلتر برچسب‌ها",
   orgModerateDenied: "فقط ادمین یا نماینده سازمان وابسته می‌تواند این فعالیت را پنهان یا بازیابی کند.",
   orgCreateNew: "🏢 ساخت سازمان جدید",
@@ -122,15 +134,18 @@ export const fa = {
   eventUnpublish: "↩️ بازگشت به پیش‌نویس",
   eventCancel: "🗑️ لغو فعالیت",
   eventCancelConfirm: "🗑️ بله، لغو شود",
+  eventCancelFinal: "🗑️ بله، برای همیشه لغو کن",
+  eventCancelAsk1: "⚠️ این فعالیت لغو می‌شود و از دسترس خارج می‌شود. ادامه می‌دهید؟",
+  eventCancelAsk2: "⚠️ مطمئنید؟ این فعالیت برای همیشه لغو می‌شود.",
   eventHide: "🙈 پنهان کردن",
   eventRestore: "👁️ بازیابی",
-  eventAskDesc: "توضیحات فعالیت را بنویسید (حداکثر ۲۰۰۰ کاراکتر). برای خالی کردن «—»: ",
-  eventAskLocation: "مکان فعالیت را بنویسید. برای خالی کردن «—»: ",
+  eventAskDesc: "توضیحات فعالیت را بنویسید (حداکثر ۲۰۰۰ کاراکتر):",
+  eventAskLocation: "مکان فعالیت را بنویسید:",
   eventAskStart: "تاریخ شروع را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۰:۰۰):",
   eventAskEnd: "تاریخ پایان را به شکل شمسی بنویسید (مثلاً ۱۴۰۵/۰۹/۲۵ ۱۴:۰۰):",
-  eventAskCapacity: "ظرفیت را به صورت عدد بنویسید، یا «نامحدود»: ",
-  eventAskTags: "برچسب‌ها را با کاما بنویسید (مثلاً: ورزش، آموزشی). برای خالی کردن «—»: ",
-  eventAskSupport: "آیدی پشتیبانی را به شکل @username بنویسید. برای خالی کردن «—»: ",
+  eventAskCapacity: "ظرفیت را به صورت عدد بنویسید:",
+  eventAskTags: "برچسب‌ها را با کاما بنویسید (مثلاً: ورزش، آموزشی):",
+  eventAskSupport: "آیدی پشتیبانی را به شکل @username بنویسید:",
   eventSaved: "✅ ذخیره شد.",
   eventOrgsTitle: "🏢 سازمان‌های وابسته را انتخاب کنید",
   eventOrgsHint: "سازمان فقط هنگام انتشار لازم است؛ بدون سازمان هم می‌توانید فعالیت را بسازید. وابستگی یعنی نمایش زیر نام سازمان؛ تأیید انتشار جداگانه لازم است.",
@@ -255,6 +270,15 @@ export const cb = {
   formField: "fmo",
   formFieldMove: "fmv",
   formFieldDeleteConfirm: "fmvd",
+  formFieldDeleteConfirm2: "fmv2",
+  eventCancel: "ecx",
+  eventCancelAsk: "eca",
+  eventClear1: "ecl1",
+  eventClear2: "ecl2",
+  eventClearExec: "ecl3",
+  formMetaClear1: "fmc1",
+  formMetaClear2: "fmc2",
+  formMetaClearExec: "fmc3",
   formFieldsBack: "flb",
   formMetaEdit: "fem",
   eventHome: "eh",
@@ -266,7 +290,6 @@ export const cb = {
   eventOrgToggle: "eot",
   eventForms: "efm",
   eventFormCreate: "efc",
-  eventFormAttach: "efa",
   eventRegister: "erg",
   findTags: "ftg",
   eventPublish: "ep",
@@ -307,14 +330,22 @@ export type ParsedCallback =
   | { kind: "formField"; stableKey: string }
   | { kind: "formFieldMove"; action: "up" | "down" | "first" | "last" | "delete"; stableKey: string }
   | { kind: "formFieldDeleteConfirm"; stableKey: string }
+  | { kind: "formFieldDeleteConfirm2"; stableKey: string }
+  | { kind: "eventCancelAsk"; eventId: string }
+  | { kind: "eventCancelAsk2"; eventId: string }
+  | { kind: "eventClear1" }
+  | { kind: "eventClear2" }
+  | { kind: "eventClearExec" }
+  | { kind: "formMetaClear1" }
+  | { kind: "formMetaClear2" }
+  | { kind: "formMetaClearExec" }
   | { kind: "formMetaEdit"; which: "title" | "intro" | "outro"; formId: string }
   | { kind: "eventHome"; eventId: string }
   | { kind: "eventDetail"; eventId: string }
   | { kind: "eventEdit"; which: string; eventId: string }
   | { kind: "eventOrgs"; eventId: string }
-  | { kind: "eventForms"; eventId: string }
+  | { kind: "eventForms"; eventId: string; page: number }
   | { kind: "eventFormCreate" }
-  | { kind: "eventFormAttach"; formId: string }
   | { kind: "eventRegister"; eventId: string }
   | { kind: "findTags" }
   | { kind: "eventOrgToggle"; orgId: string }
@@ -390,10 +421,20 @@ export function parseCallback(data: string): ParsedCallback {
   if (orgApprove) return { kind: "orgApprove", eventId: orgApprove[1]! };
   const orgReject = data.match(new RegExp(`^${cb.orgReject}:(${UUID_RE})$`));
   if (orgReject) return { kind: "orgReject", eventId: orgReject[1]! };
-  const eventForms = data.match(new RegExp(`^${cb.eventForms}:(${UUID_RE})$`));
-  if (eventForms) return { kind: "eventForms", eventId: eventForms[1]! };
-  const eventFormAttach = data.match(new RegExp(`^${cb.eventFormAttach}:(${UUID_RE})$`));
-  if (eventFormAttach) return { kind: "eventFormAttach", formId: eventFormAttach[1]! };
+  const eventForms = data.match(new RegExp(`^${cb.eventForms}:(${UUID_RE})(?::(\\d{1,3}))?$`));
+  if (eventForms) return { kind: "eventForms", eventId: eventForms[1]!, page: eventForms[2] ? Number(eventForms[2]) : 0 };
+  const eventCancelAsk = data.match(new RegExp(`^${cb.eventCancel}:(${UUID_RE})$`));
+  if (eventCancelAsk) return { kind: "eventCancelAsk", eventId: eventCancelAsk[1]! };
+  const eventCancelAsk2 = data.match(new RegExp(`^${cb.eventCancelAsk}:(${UUID_RE})$`));
+  if (eventCancelAsk2) return { kind: "eventCancelAsk2", eventId: eventCancelAsk2[1]! };
+  const formFieldDeleteConfirm2 = data.match(/^fmv2:([a-z][a-z0-9_]*)$/);
+  if (formFieldDeleteConfirm2) return { kind: "formFieldDeleteConfirm2", stableKey: formFieldDeleteConfirm2[1]! };
+  if (data === cb.eventClear1) return { kind: "eventClear1" };
+  if (data === cb.eventClear2) return { kind: "eventClear2" };
+  if (data === cb.formMetaClear1) return { kind: "formMetaClear1" };
+  if (data === cb.formMetaClear2) return { kind: "formMetaClear2" };
+  if (data === cb.eventClearExec) return { kind: "eventClearExec" };
+  if (data === cb.formMetaClearExec) return { kind: "formMetaClearExec" };
   const eventRegister = data.match(new RegExp(`^${cb.eventRegister}:(${UUID_RE})$`));
   if (eventRegister) return { kind: "eventRegister", eventId: eventRegister[1]! };
   const orgHome = data.match(new RegExp(`^${cb.orgHome}:(${UUID_RE})$`));

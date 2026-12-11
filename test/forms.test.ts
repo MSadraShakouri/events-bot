@@ -289,6 +289,14 @@ describe("form builder keyboards (single profile entry, ✅/❌ picker)", () => 
     expect(flat.some((b) => b!.callbackData.startsWith("faq:"))).toBe(true);
   });
 
+  it("form home is 2-per-row; intro/outro show filled/empty emoji", () => {
+    const kb = formHomeKeyboard("123e4567-e89b-12d3-a456-426614174000", null, { hasIntro: true, hasOutro: false })!;
+    expect(kb.map((r) => r!.length)).toEqual([2, 2, 2, 1]);
+    const labels = kb.flat().map((b) => b!.label);
+    expect(labels.some((l) => l.startsWith("📄 مقدمه"))).toBe(true);
+    expect(labels.some((l) => l.startsWith("❌ متن پایان"))).toBe(true);
+  });
+
   it("profile picker uses ✅/❌ only — no ⬜, no field emoji", () => {
     const kb = profileFieldPickerKeyboard("123e4567-e89b-12d3-a456-426614174000", ["phone_number"])!;
     const toggles = kb.flat().filter((b) => b!.callbackData.startsWith("fptg:"));

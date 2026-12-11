@@ -42,8 +42,9 @@ export interface StoredEvent {
   status: EventStatus;
   isHidden: boolean;
   hiddenReason: string | null;
-  startsAt: string;
-  endsAt: string;
+  /** Null when unset (stored as '' — columns are NOT NULL in schema 0006). */
+  startsAt: string | null;
+  endsAt: string | null;
   registrationOpensAt: string | null;
   registrationClosesAt: string | null;
   durationPattern: DurationPattern;
@@ -63,7 +64,7 @@ interface OrgRow { id: string; name: string; description: string | null; created
 interface EventRow {
   id: string; creator_user_id: string; title: string; description: string | null; location: string | null;
   support_contact: string | null; form_id: string | null; status: EventStatus; is_hidden: number;
-  hidden_reason: string | null; starts_at: string; ends_at: string;
+  hidden_reason: string | null; starts_at: string | null; ends_at: string | null;
   registration_opens_at: string | null; registration_closes_at: string | null;
   duration_pattern: DurationPattern; capacity_mode: CapacityMode; capacity: number | null;
   payment_placement: PaymentPlacement; created_at: string; updated_at: string;
@@ -83,8 +84,8 @@ function toStoredEvent(row: EventRow): StoredEvent {
     status: row.status,
     isHidden: row.is_hidden === 1,
     hiddenReason: row.hidden_reason,
-    startsAt: row.starts_at,
-    endsAt: row.ends_at,
+    startsAt: row.starts_at || null,
+    endsAt: row.ends_at || null,
     registrationOpensAt: row.registration_opens_at,
     registrationClosesAt: row.registration_closes_at,
     durationPattern: row.duration_pattern,
@@ -146,7 +147,7 @@ export async function createEvent(db: D1Database, creatorUserId: string, input: 
     ).bind(
       eventId, creatorUserId, input.title.trim(), input.description?.trim() || null, input.location?.trim() || null,
       input.supportContact?.trim() || null, input.formId ?? null,
-      input.startsAt, input.endsAt, input.registrationOpensAt ?? null, input.registrationClosesAt ?? null,
+      input.startsAt ?? "", input.endsAt ?? "", input.registrationOpensAt ?? null, input.registrationClosesAt ?? null,
       input.durationPattern, input.durationConfig ? JSON.stringify(input.durationConfig) : null,
       input.capacityMode, input.capacityMode === "fixed" ? input.capacity ?? null : null,
       input.paymentPlacement ?? "none", ts, ts,
@@ -264,7 +265,7 @@ export async function setEventOrganization(db: D1Database, eventId: string, orga
 /** Edit draft fields after creation. Returns the updated event with associations. */
 export async function updateEvent(db: D1Database, eventId: string, patch: Partial<{
   title: string; description: string | null; location: string | null; supportContact: string | null;
-  formId: string | null; startsAt: string; endsAt: string;
+  formId: string | null; startsAt: string | null; endsAt: string | null;
   capacityMode: CapacityMode; capacity: number | null; tags: string[];
 }>, actorUserId?: string): Promise<StoredEventWithAssociations> {
   const sets: Array<[string, unknown]> = [];
@@ -273,8 +274,8 @@ export async function updateEvent(db: D1Database, eventId: string, patch: Partia
   if (patch.location !== undefined) sets.push(["location = ?", patch.location?.trim() || null]);
   if (patch.supportContact !== undefined) sets.push(["support_contact = ?", patch.supportContact?.trim() || null]);
   if (patch.formId !== undefined) sets.push(["form_id = ?", patch.formId]);
-  if (patch.startsAt !== undefined) sets.push(["starts_at = ?", patch.startsAt]);
-  if (patch.endsAt !== undefined) sets.push(["ends_at = ?", patch.endsAt]);
+  if (patch.startsAt !== undefined) sets.push(["starts_at = ?", patch.startsAt ?? ""]);
+  if (patch.endsAt !== undefined) sets.push(["ends_at = ?", patch.endsAt ?? ""]);
   if (patch.capacityMode !== undefined) sets.push(["capacity_mode = ?", patch.capacityMode]);
   if (patch.capacity !== undefined) sets.push(["capacity = ?", patch.capacity]);
   if (sets.length) {

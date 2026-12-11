@@ -11,7 +11,7 @@ import {
   validateEventInput,
   type EventInput,
 } from "../src/core/events";
-import { createHubKeyboard, eventFormsKeyboard, eventHomeKeyboard, eventOrgsKeyboard, profileMenuKeyboard, tagFilterKeyboard } from "../src/core/handlers";
+import { createHubKeyboard, eventDatesKeyboard, eventFormsKeyboard, eventHomeKeyboard, eventOrgsKeyboard, formFieldDeleteKeyboard2, profileMenuKeyboard, tagFilterKeyboard } from "../src/core/handlers";
 import { parseCallback } from "../src/platforms/telegram/texts";
 import {
   addOrganizationMember,
@@ -292,6 +292,14 @@ describe("event persistence", () => {
     expect(event.status).toBe("draft");
     expect(event.associations).toEqual([]);
   });
+
+  it("a new event has no invented dates", async () => {
+    expect(validateEventInput(input("o1", { startsAt: null, endsAt: null }))).toEqual([]);
+    const fake = db();
+    const event = await createEvent(fake, "creator-1", input("", { organizationIds: [], startsAt: null, endsAt: null }));
+    expect(event.startsAt).toBeNull();
+    expect(event.endsAt).toBeNull();
+  });
 });
 
 describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
@@ -325,14 +333,40 @@ describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
     allWithin64(eventHomeKeyboard(U)!);
   });
 
-  it("event forms menu: attached open, legacy attach, create — one menu", () => {
-    const kb = eventFormsKeyboard(U, [{ id: U, title: "راند یک", currentVersion: 2 }], [{ id: U2, title: "فرم قدیمی", currentVersion: 1 }])!;
+  it("event forms menu: new on top, this event's forms only, paginated", () => {
+    const kb = eventFormsKeyboard(U, [{ id: U, title: "راند یک", currentVersion: 2 }], 0, 2)!;
     const data = kb.flat().map((b) => b!.callbackData);
+    expect(data[0]).toBe("efc"); // new-form button at the top
     expect(data).toContain(`fh:${U}`);
-    expect(data).toContain(`efa:${U2}`);
-    expect(data).toContain("efc");
+    expect(data).toContain(`efm:${U}:1`); // next page
+    expect(data.some((d) => d.startsWith("efa:"))).toBe(false); // no foreign/legacy forms
     expect(data[data.length - 1]!).toBe(`eh:${U}`);
     allWithin64(kb);
+    const page2 = eventFormsKeyboard(U, [], 1, 2)!;
+    const data2 = page2.flat().map((b) => b!.callbackData);
+    expect(data2).toContain(`efm:${U}:0`); // prev page
+    expect(data2.some((d) => d.endsWith(":2"))).toBe(false);
+    allWithin64(page2);
+  });
+
+  it("event editors are 2-per-row; filled shows own emoji, empty shows ❌", () => {
+    const kb = eventHomeKeyboard(U, { filled: ["description", "startsAt"] })!;
+    // forms/orgs full width, then editor pairs, publish, cancel, back
+    expect(kb[2]!.length).toBe(2);
+    expect(kb[3]!.length).toBe(2);
+    expect(kb[4]!.length).toBe(2);
+    const labels = kb.flat().map((b) => b!.label);
+    expect(labels.some((l) => l.startsWith("📄 "))).toBe(true); // description filled
+    expect(labels.some((l) => l.startsWith("❌ "))).toBe(true); // something empty
+    const datesLabel = labels.find((l) => l.includes("تاریخ‌ها"))!;
+    expect(datesLabel.startsWith("🗓️")).toBe(true); // startsAt filled
+    const emptyKb = eventHomeKeyboard(U)!;
+    expect(emptyKb.flat().map((b) => b!.label).find((l) => l.includes("تاریخ‌ها"))!.startsWith("❌")).toBe(true);
+    const datesKb = eventDatesKeyboard(U, true, false)!;
+    expect(datesKb[0]![0]!.label.startsWith("🗓️")).toBe(true);
+    expect(datesKb[1]![0]!.label.startsWith("❌")).toBe(true);
+    allWithin64(kb);
+    allWithin64(datesKb);
   });
 
   it("event orgs menu: choose + create in one menu, single-UUID toggles", () => {
@@ -357,8 +391,17 @@ describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
     expect(parseCallback(`oa:${U}`)).toEqual({ kind: "orgApprove", eventId: U });
     expect(parseCallback(`or:${U}`)).toEqual({ kind: "orgReject", eventId: U });
     expect(parseCallback("tg:12")).toEqual({ kind: "tagToggle", index: 12 });
-    expect(parseCallback(`efm:${U}`)).toEqual({ kind: "eventForms", eventId: U });
-    expect(parseCallback(`efa:${U2}`)).toEqual({ kind: "eventFormAttach", formId: U2 });
+    expect(parseCallback(`efm:${U}`)).toEqual({ kind: "eventForms", eventId: U, page: 0 });
+    expect(parseCallback(`efm:${U}:3`)).toEqual({ kind: "eventForms", eventId: U, page: 3 });
+    expect(parseCallback(`ecx:${U}`)).toEqual({ kind: "eventCancelAsk", eventId: U });
+    expect(parseCallback(`eca:${U}`)).toEqual({ kind: "eventCancelAsk2", eventId: U });
+    expect(parseCallback("ecl1")).toEqual({ kind: "eventClear1" });
+    expect(parseCallback("ecl2")).toEqual({ kind: "eventClear2" });
+    expect(parseCallback("ecl3")).toEqual({ kind: "eventClearExec" });
+    expect(parseCallback("fmc1")).toEqual({ kind: "formMetaClear1" });
+    expect(parseCallback("fmc3")).toEqual({ kind: "formMetaClearExec" });
+    expect(parseCallback("fmv2:field_1")).toEqual({ kind: "formFieldDeleteConfirm2", stableKey: "field_1" });
+    expect(formFieldDeleteKeyboard2("field_1")!.flat()[0]!.callbackData).toBe("fmv2:field_1");
     expect(parseCallback("efc")).toEqual({ kind: "eventFormCreate" });
     expect(parseCallback("ftg")).toEqual({ kind: "findTags" });
     expect(parseCallback(`erg:${U}`)).toEqual({ kind: "eventRegister", eventId: U });

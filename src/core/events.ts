@@ -27,8 +27,9 @@ export interface EventInput {
   location?: string | null;
   supportContact?: string | null;
   formId?: string | null;
-  startsAt: string;
-  endsAt: string;
+  /** Null until the creator sets it — a new event has no invented dates. */
+  startsAt: string | null;
+  endsAt: string | null;
   registrationOpensAt?: string | null;
   registrationClosesAt?: string | null;
   durationPattern: DurationPattern;
@@ -50,7 +51,7 @@ export interface EventRecord {
   id: string;
   status: EventStatus;
   isHidden: boolean;
-  startsAt: string;
+  startsAt: string | null;
 }
 
 export type DiscoveredEvent<T extends EventRecord = EventRecord> = T & {
@@ -79,9 +80,9 @@ export function validateEventInput(input: EventInput): string[] {
     errors.push("عنوان فعالیت باید بین ۲ تا ۱۲۰ کاراکتر باشد.");
   }
   if (input.description && input.description.length > 2000) errors.push("توضیح فعالیت حداکثر ۲۰۰۰ کاراکتر می‌تواند باشد.");
-  if (!validDate(input.startsAt) || !validDate(input.endsAt)) {
+  if ((input.startsAt && !validDate(input.startsAt)) || (input.endsAt && !validDate(input.endsAt))) {
     errors.push("تاریخ شروع و پایان فعالیت معتبر نیست.");
-  } else if (Date.parse(input.endsAt) <= Date.parse(input.startsAt)) {
+  } else if (input.startsAt && input.endsAt && Date.parse(input.endsAt) <= Date.parse(input.startsAt)) {
     errors.push("تاریخ پایان باید بعد از تاریخ شروع باشد.");
   }
   if (input.registrationOpensAt && !validDate(input.registrationOpensAt)) errors.push("تاریخ شروع ثبت‌نام معتبر نیست.");
@@ -163,7 +164,8 @@ export function searchAndRank<T extends EventRecord>(
     if (wanted.length && matched === 0) continue;
     out.push({ ...event, tags, associations, matchedTagCount: matched });
   }
-  return out.sort((a, b) => b.matchedTagCount - a.matchedTagCount || Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const startKey = (s: string | null) => (s ? Date.parse(s) : Number.POSITIVE_INFINITY);
+  return out.sort((a, b) => b.matchedTagCount - a.matchedTagCount || startKey(a.startsAt) - startKey(b.startsAt));
 }
 
 // --- Jalali dates for events (anchor: 1403-01-01 = 2024-03-20 UTC) ---

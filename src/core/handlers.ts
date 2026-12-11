@@ -60,48 +60,70 @@ export function createHubKeyboard(): OutgoingMessage["keyboard"] {
   ];
 }
 
-/** Event home: one row per editor, one leading emoji (consistent with form home). */
-export function eventHomeKeyboard(eventId: string, opts: { published?: boolean; cancelled?: boolean } = {}): OutgoingMessage["keyboard"] {
+/** Event home: forms/orgs full-width, editors 2-per-row with filled/empty emoji (profile-grid language). */
+export function eventHomeKeyboard(eventId: string, opts: { published?: boolean; cancelled?: boolean; filled?: string[] } = {}): OutgoingMessage["keyboard"] {
   if (opts.cancelled) {
     return [[{ label: fa.back, callbackData: cb.myEvents }]];
   }
+  const has = (k: string) => (opts.filled ?? []).includes(k);
+  const ed = (emoji: string, label: string, filledKey: string) => ({
+    label: `${has(filledKey) ? emoji : "❌"} ${label}`,
+    callbackData: `${cb.eventEdit}:${filledKey}:${eventId}`,
+  });
   const rows: OutgoingMessage["keyboard"] = [
     [{ label: fa.eventForms, callbackData: `${cb.eventForms}:${eventId}` }],
     [{ label: fa.eventOrgs, callbackData: `${cb.eventOrgs}:${eventId}` }],
-    [{ label: fa.eventEditTitle, callbackData: `${cb.eventEdit}:title:${eventId}` }],
-    [{ label: fa.eventEditDesc, callbackData: `${cb.eventEdit}:description:${eventId}` }],
-    [{ label: fa.eventEditLocation, callbackData: `${cb.eventEdit}:location:${eventId}` }],
-    [{ label: fa.eventEditStart, callbackData: `${cb.eventEdit}:starts_at:${eventId}` }],
-    [{ label: fa.eventEditEnd, callbackData: `${cb.eventEdit}:ends_at:${eventId}` }],
-    [{ label: fa.eventEditCapacity, callbackData: `${cb.eventEdit}:capacity:${eventId}` }],
-    [{ label: fa.eventEditTags, callbackData: `${cb.eventEdit}:tags:${eventId}` }],
-    [{ label: fa.eventEditSupport, callbackData: `${cb.eventEdit}:support:${eventId}` }],
+    [
+      { label: `📌 ${fa.eventEditTitle}`, callbackData: `${cb.eventEdit}:title:${eventId}` },
+      ed("📄", fa.eventEditDesc, "description"),
+    ],
+    [
+      ed("📍", fa.eventEditLocation, "location"),
+      { label: `${has("startsAt") || has("endsAt") ? "🗓️" : "❌"} ${fa.eventEditDates}`, callbackData: `${cb.eventEdit}:dates:${eventId}` },
+    ],
+    [
+      ed("👥", fa.eventEditCapacity, "capacity"),
+      ed("🏷️", fa.eventEditTags, "tags"),
+    ],
+    [ed("📞", fa.eventEditSupport, "support")],
   ];
   rows.push(opts.published
     ? [{ label: fa.eventUnpublish, callbackData: `${cb.eventUnpublish}:${eventId}` }]
     : [{ label: fa.eventPublish, callbackData: `${cb.eventPublish}:${eventId}` }]);
-  rows.push([{ label: fa.eventCancel, callbackData: `${cb.eventCancelConfirm}:${eventId}`, style: "danger" }]);
+  rows.push([{ label: fa.eventCancel, callbackData: `${cb.eventCancel}:${eventId}`, style: "danger" }]);
   rows.push([{ label: fa.back, callbackData: cb.myEvents }]);
   return rows;
 }
 
+/** Dates submenu: start/end editors with filled/empty emoji, clear lives in each prompt. */
+export function eventDatesKeyboard(eventId: string, hasStart: boolean, hasEnd: boolean): OutgoingMessage["keyboard"] {
+  return [
+    [{ label: `${hasStart ? "🗓️" : "❌"} ${fa.eventEditStart}`, callbackData: `${cb.eventEdit}:starts_at:${eventId}` }],
+    [{ label: `${hasEnd ? "🗓️" : "❌"} ${fa.eventEditEnd}`, callbackData: `${cb.eventEdit}:ends_at:${eventId}` }],
+    [{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }],
+  ];
+}
+
 /**
- * Forms of one event — create and choose (attach a legacy form) in ONE menu.
- * Attached forms open their home; attachable rows claim the form for this
- * event (a form belongs to exactly one event).
+ * Forms of one event (5 per page): «new form» on top, then this event's
+ * forms only — forms never appear outside their event.
  */
 export function eventFormsKeyboard(
   eventId: string,
-  attached: { id: string; title: string; currentVersion: number }[],
-  attachable: { id: string; title: string; currentVersion: number }[],
+  pageForms: { id: string; title: string; currentVersion: number }[],
+  page: number,
+  totalPages: number,
 ): OutgoingMessage["keyboard"] {
-  const rows: OutgoingMessage["keyboard"] = attached.map((f) => [
-    { label: `📝 ${f.title} — نسخه ${f.currentVersion}`, callbackData: `${cb.formHome}:${f.id}` },
-  ]);
-  for (const f of attachable) {
-    rows.push([{ label: `➕ ${f.title} — نسخه ${f.currentVersion}`, callbackData: `${cb.eventFormAttach}:${f.id}` }]);
+  const rows: OutgoingMessage["keyboard"] = [[{ label: fa.createForm, callbackData: cb.eventFormCreate }]];
+  for (const f of pageForms) {
+    rows.push([{ label: `📝 ${f.title} — نسخه ${f.currentVersion}`, callbackData: `${cb.formHome}:${f.id}` }]);
   }
-  rows.push([{ label: fa.createForm, callbackData: cb.eventFormCreate }]);
+  if (totalPages > 1) {
+    const pager: NonNullable<OutgoingMessage["keyboard"]>[number] = [];
+    if (page > 0) pager.push({ label: fa.formPagePrev, callbackData: `${cb.eventForms}:${eventId}:${page - 1}` });
+    if (page < totalPages - 1) pager.push({ label: fa.formPageNext, callbackData: `${cb.eventForms}:${eventId}:${page + 1}` });
+    if (pager.length) rows.push(pager);
+  }
   rows.push([{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]);
   return rows;
 }
@@ -173,14 +195,24 @@ export function fieldTypeKeyboard(formId?: string): OutgoingMessage["keyboard"] 
   return rows;
 }
 
-export function formHomeKeyboard(formId: string, eventId?: string | null): OutgoingMessage["keyboard"] {
+export function formHomeKeyboard(formId: string, eventId?: string | null, opts: { hasIntro?: boolean; hasOutro?: boolean } = {}): OutgoingMessage["keyboard"] {
+  const meta = (emoji: string, label: string, filled: boolean, which: string) => ({
+    label: `${filled ? emoji : "❌"} ${label}`,
+    callbackData: `${cb.formMetaEdit}:${which}:${formId}`,
+  });
   return [
-    [{ label: fa.formAddQuestion, callbackData: `${cb.formAddField}:${formId}` }],
-    [{ label: fa.formFieldsList, callbackData: `${cb.formFieldsList}:${formId}` }],
-    [{ label: fa.formEditTitle, callbackData: `${cb.formMetaEdit}:title:${formId}` }],
-    [{ label: fa.formEditIntro, callbackData: `${cb.formMetaEdit}:intro:${formId}` }],
-    [{ label: fa.formEditOutro, callbackData: `${cb.formMetaEdit}:outro:${formId}` }],
-    [{ label: fa.formPreviewButton, callbackData: `${cb.formPreview}:${formId}` }],
+    [
+      { label: fa.formAddQuestion, callbackData: `${cb.formAddField}:${formId}` },
+      { label: fa.formFieldsList, callbackData: `${cb.formFieldsList}:${formId}` },
+    ],
+    [
+      { label: fa.formPreviewButton, callbackData: `${cb.formPreview}:${formId}` },
+      meta("📌", fa.formEditTitle, true, "title"),
+    ],
+    [
+      meta("📄", fa.formEditIntro, !!opts.hasIntro, "intro"),
+      meta("📄", fa.formEditOutro, !!opts.hasOutro, "outro"),
+    ],
     [{ label: fa.back, callbackData: eventId ? `${cb.eventForms}:${eventId}` : cb.myForms }],
   ];
 }
@@ -225,6 +257,13 @@ export function formFieldKeyboard(stableKey: string): OutgoingMessage["keyboard"
 export function formFieldDeleteKeyboard(stableKey: string): OutgoingMessage["keyboard"] {
   return [
     [{ label: fa.formDeleteConfirm, callbackData: `${cb.formFieldDeleteConfirm}:${stableKey}`, style: "danger" }],
+    [{ label: fa.backToFieldList, callbackData: cb.formFieldsBack }],
+  ];
+}
+
+export function formFieldDeleteKeyboard2(stableKey: string): OutgoingMessage["keyboard"] {
+  return [
+    [{ label: fa.formDeleteFinal, callbackData: `${cb.formFieldDeleteConfirm2}:${stableKey}`, style: "danger" }],
     [{ label: fa.backToFieldList, callbackData: cb.formFieldsBack }],
   ];
 }
@@ -403,9 +442,17 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
       return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.myForms), keyboard: formsKeyboard() }];
     case "eventForms":
     case "eventFormCreate":
-    case "eventFormAttach":
     case "eventRegister":
     case "findTags":
+    case "eventCancelAsk":
+    case "eventCancelAsk2":
+    case "eventClearExec":
+    case "formMetaClearExec":
+    case "eventClear1":
+    case "eventClear2":
+    case "formMetaClear1":
+    case "formMetaClear2":
+    case "formFieldDeleteConfirm2":
     case "eventHome":
     case "eventDetail":
     case "eventCreate":
