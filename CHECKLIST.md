@@ -1,11 +1,13 @@
 # Bot Feature Checklist — user-tested & feedback log
 
-_Revision 2 — 20 Azar 1405 (2026-12-11). Living document: update after each
+_Revision 3 — 20 Azar 1405 (2026-12-11). Living document: update after each
 testing round, bump the revision, and date every new entry.
 
-## Rev 2 note (2026-12-11): all PLAN features implemented (registration,
-comm config, Cron, CSV, feedback, rep apps, owner panel, inbox, social proof).
-Everything is 🔶 awaiting the user's live high-level pass._
+## Rev 3 note (2026-12-11): user confirmed Bale is set up. Verified against
+the live worker: `POST /webhook/bale` returns 403 (secret-path guard), which
+only happens when BALE_BOT_TOKEN + BALE_WEBHOOK_SECRET are configured — an
+unconfigured worker returns 500. CI registers the webhook with the secret
+in the path on every deploy.
 
 **Status legend**
 
@@ -158,7 +160,7 @@ feature can be traced back to spec.
 
 ## 9. Known gaps (still open)
 
-- ⬜ Bale adapter activation — code wired; needs your Bale bot token + webhook (§20)
+- ✅ Bale adapter — live: token + secret configured, webhook registered via CI (§20); adapter code shipped earlier (client, linking, parity)
 - ⬜ Platform-owner admin rescue beyond the owner panel (only via panel here)
 - ⬜ Group/channel auto-posting (PLAN §13 — postponed by spec, manual links only)
 - ⬜ Automated attendance verification (QR) — manual marking only (§18 partial)

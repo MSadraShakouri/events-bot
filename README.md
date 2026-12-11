@@ -77,13 +77,17 @@ npm run typecheck && npm test
 | 5 | Messaging/reminders/announcements, exports, feedback (§12, §14, §17) |
 | — | Bale adapter (§20 open question) |
 
-## Bale activation (code wired, needs your token)
+## Bale adapter (live)
 
-1. Create the bot in Bale (`@botfather` on ble.ir) and keep the token.
-2. Set Worker secrets `BALE_BOT_TOKEN` + `BALE_WEBHOOK_SECRET` (any random string).
-3. Register the webhook: `POST https://tapi.bale.ai/bot<TOKEN>/setWebhook` with `url: https://events-bot.sadra-shakouri.workers.dev/webhook/bale/<BALE_WEBHOOK_SECRET>`.
-4. `/start` the Bale bot; verify `platform_accounts` rows appear with `platform='bale'`.
-5. The `@KhuEventsBot` Telegram webhook stays as-is (both adapters run side by side).
+- Secrets already configured: `BALE_BOT_TOKEN` + `BALE_WEBHOOK_SECRET`
+  (GitHub repo secrets; CI re-registers the webhook on every deploy).
+- Verified 2026-12-11: `POST /webhook/bale` (no secret path) → `403`
+  "forbidden", which only occurs when both secrets are set (unconfigured
+  workers return `500`). The webhook URL is
+  `https://events-bot.sadra-shakouri.workers.dev/webhook/bale/<secret>`.
+- Fallbacks: Bale uses plain text (no rich HTML), choice buttons omit
+  `style`, and `answerCallbackQuery` failures never propagate (spec §2/§4,
+  tested in phase1.test.ts).
 
 ## License
 
