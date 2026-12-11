@@ -7,7 +7,7 @@ export const fa = {
     `سلام${name ? ` ${name}` : ""} 👋\nبه بات رویدادهای دانشگاه خوارزمی خوش آمدید.\n\nاز منوی زیر می‌توانید فعالیت موردنظرتان را پیدا و ثبت‌نام کنید، فعالیت بسازید یا اطلاعات شخصی‌تان را مدیریت کنید.`,
   mainMenu: "🏠 منوی اصلی\n\nچه کاری می‌خواهید انجام دهید؟ 👇",
   findActivity: "🔍 پیدا کردن فعالیت و ثبت‌نام",
-  createActivity: "➕ ساخت فعالیت",
+  createActivity: "🎪 فعالیت‌های من",
   myInfo: "👤 اطلاعات شخصی من",
   comingSoon: "این بخش هنوز در حال توسعه است و به‌زودی فعال می‌شود. 🙏",
   unknownCommand: "دستور شناخته نشد. از منوی اصلی ادامه دهید:",
@@ -18,7 +18,7 @@ export const fa = {
   crumbInfo: "🏠 منو › اطلاعات من",
   crumbEdit: "🏠 منو › اطلاعات من › ویرایش",
   crumbAdvanced: "🏠 منو › اطلاعات من › پیشرفته",
-  crumbCreate: "🏠 منو › ساخت فعالیت",
+  crumbCreate: "🏠 منو › فعالیت‌های من",
   crumbForms: "🏠 منو › ساخت فعالیت › فرم‌ها",
   toastSaved: "✅ ذخیره شد",
   toastSavedField: (field: string, value: string) => `✅ «${field}» به «${value}» به‌روزرسانی شد`,
@@ -27,7 +27,7 @@ export const fa = {
   yourInfoHtml: "<h3>👤 اطلاعات شخصی من</h3>",
   chooseFieldHtml: "<h3>✏️ ویرایش اطلاعات</h3><p>کدام مورد را می‌خواهید ویرایش کنید؟</p><p>آیکون خودِ مورد یعنی پر شده، ❌ یعنی خالی.</p>",
   mainMenuHtml: "<h3>🏠 منوی اصلی</h3><blockquote>چه کاری می‌خواهید انجام دهید؟ 👇</blockquote>",
-  advancedHtml: "<h3>⚙️ پیشرفته</h3><blockquote>🔗 اتصال تلگرام و بله: دو طرفه و برابر — در هر پلتفرم کد بسازید و در پلتفرم دیگر وارد کنید تا هر دو حساب یک انسان و یک پروفایل باشند.</blockquote><p>🆘 <b>بازیابی حساب:</b> اگر به حساب قبلی دسترسی ندارید، درخواست می‌فرستید و مالک بات بعد از بررسی منتقلش می‌کند.</p><p>🔌 <b>قطع اتصال:</b> جدا کردن همین حساب (اطلاعات می‌ماند)</p><p>🗑️ <b>حذف اطلاعات:</b> پاک شدن کامل پروفایل</p>",
+  advancedHtml: "<h3>⚙️ پیشرفته</h3><blockquote>🔗 اتصال تلگرام و بله: دو طرفه و برابر — در هر پلتفرم کد بسازید و در پلتفرم دیگر وارد کنید تا هر دو حساب یک انسان و یک پروفایل باشند.</blockquote><p>🆘 <b>بازیابی حساب:</b> اگر به حساب قبلی دسترسی ندارید، درخواست می‌فرستید و مالک بات بعد از بررسی منتقلش می‌کند.</p><p>🔌 <b>قطع اتصال:</b> جدا کردن همین حساب (اطلاعات می‌ماند)</p>",
   welcomeHtml: (name?: string) =>
     `${name ? `<p><b>سلام${name} 👋</b></p>` : "<p><b>سلام 👋</b></p>"}<p>به بات رویدادهای دانشگاه خوارزمی خوش آمدید.</p><blockquote>از منوی زیر می‌توانید فعالیت موردنظرتان را پیدا و ثبت‌نام کنید، فعالیت بسازید یا اطلاعات شخصی‌تان را مدیریت کنید.</blockquote>`,
   crumbHtml: (crumb: string) => `<i>${crumb}</i>` ,
@@ -40,7 +40,7 @@ export const fa = {
   linkedAccountsHtml: (telegram: string, bale: string) =>
     `<p>حساب‌های متصل شما:</p><p>${telegram}</p><p>${bale}</p>`,
   advanced: "⚙️ پیشرفته",
-  advancedHint: "⚙️ پیشرفته\n\n🔗 اتصال تلگرام و بله: دو طرفه و برابر — در هر پلتفرم کد بسازید و در پلتفرم دیگر وارد کنید تا هر دو حساب یک انسان و یک پروفایل باشند.\n\n🆘 بازیابی حساب: اگر به حساب قبلی دسترسی ندارید، درخواست می‌فرستید و مالک بات بعد از بررسی منتقلش می‌کند.\n\n🔌 قطع اتصال: جدا کردن همین حساب (اطلاعات می‌ماند)\n🗑️ حذف اطلاعات: پاک شدن کامل پروفایل",
+  advancedHint: "⚙️ پیشرفته\n\n🔗 اتصال تلگرام و بله: دو طرفه و برابر — در هر پلتفرم کد بسازید و در پلتفرم دیگر وارد کنید تا هر دو حساب یک انسان و یک پروفایل باشند.\n\n🆘 بازیابی حساب: اگر به حساب قبلی دسترسی ندارید، درخواست می‌فرستید و مالک بات بعد از بررسی منتقلش می‌کند.\n\n🔌 قطع اتصال: جدا کردن همین حساب (اطلاعات می‌ماند)",
   back: "↩️ بازگشت",
   home: "🏠 منوی اصلی",
   createForm: "📝 ساخت فرم جدید",
@@ -106,7 +106,7 @@ export const fa = {
     return `<h3>👁️ پیش‌نمایش فرم</h3><p><b>${esc(title)}</b></p>${intro ? `<p>${esc(intro)}</p>` : ""}${lines.length ? lines.map((l) => `<p>${esc(l)}</p>`).join("") : `<p>${fa.formFieldsEmpty}</p>`}${outro ? `<p>${esc(outro)}</p>` : ""}`;
   },
   // --- Phase 3: events, discovery, organizations ---
-  crumbEvents: "🏠 منو › ساخت فعالیت › فعالیت‌ها",
+  crumbEvents: "🏠 منو › فعالیت‌های من",
   crumbFind: "🏠 منو › پیدا کردن فعالیت",
   myEvents: "🎪 فعالیت‌های من",
   createEvent: "➕ فعالیت جدید",
@@ -132,9 +132,9 @@ export const fa = {
   eventOrgs: "🏢 سازمان‌ها",
   eventPublish: "🚀 انتشار",
   eventUnpublish: "↩️ بازگشت به پیش‌نویس",
-  eventCancel: "🗑️ لغو فعالیت",
-  eventCancelConfirm: "🗑️ بله، لغو شود",
-  eventCancelFinal: "🗑️ بله، برای همیشه لغو کن",
+  eventCancel: "❌ لغو فعالیت",
+  eventCancelConfirm: "❌ بله، لغو شود",
+  eventCancelFinal: "❌ بله، برای همیشه لغو کن",
   eventCancelAsk1: "⚠️ این فعالیت لغو می‌شود و از دسترس خارج می‌شود. ادامه می‌دهید؟",
   eventCancelAsk2: "⚠️ مطمئنید؟ این فعالیت برای همیشه لغو می‌شود.",
   eventHide: "🙈 پنهان کردن",
@@ -231,13 +231,9 @@ export const fa = {
   ticketFail: (why: string) => `انتقال انجام نشد: ${why}`,
   onlyOwner: "فقط مالک بات می‌تواند این درخواست را بررسی کند.",
   unlinkAccount: "🔌 قطع اتصال این حساب",
-  deleteData: "🗑️ حذف اطلاعات من",
   confirmUnlink: "آیا مطمئنید می‌خواهید اتصال این حساب قطع شود؟ اطلاعات شخصی شما حذف نمی‌شود. برای وصل شدن دوباره می‌توانید در پلتفرم دیگر کد اتصال بسازید.",
   yesUnlink: "بله، قطع شود",
   unlinked: "اتصال این حساب قطع شد. اطلاعات شخصی شما حفظ شده است.",
-  confirmDelete: "⚠️ این عمل همه اطلاعات شخصی شما (پروفایل و حساب‌های متصل) را برای همیشه حذف می‌کند و قابل برگشت نیست. ادامه می-दید؟",
-  yesDelete: "بله، همه را حذف کن",
-  deleted: "همه اطلاعات شما حذف شد.",
 } as const;
 
 /** Callback tokens — keep short, never embed raw ids longer than needed. */
@@ -249,9 +245,7 @@ export const cb = {
   editProfile: "pe",
   linkAccount: "la",
   unlinkAccount: "ua",
-  deleteData: "dd",
   confirmUnlink: "cu",
-  confirmDelete: "cd",
   backToMenu: "b",
   advanced: "adv",
   recover: "rec",
@@ -317,7 +311,7 @@ export const cb = {
  * Formats: single-letter tokens, `pf:<fieldKey>`, `pc:<fieldKey>:<value>`.
  */
 export type ParsedCallback =
-  | { kind: "menu" | "find" | "create" | "info" | "editProfile" | "advanced" | "linkAccount" | "recover" | "unlinkAccount" | "deleteData" | "confirmUnlink" | "confirmDelete" | "backToMenu" | "confirmYes" | "recoverBack" | "createForm" | "myForms" | "fieldType" | "fieldAdd" | "fieldPreview" | "fieldBack" | "fieldRequiredValue" | "profileFieldsSave" }
+  | { kind: "menu" | "find" | "create" | "info" | "editProfile" | "advanced" | "linkAccount" | "recover" | "unlinkAccount" | "confirmUnlink" | "backToMenu" | "confirmYes" | "recoverBack" | "createForm" | "myForms" | "fieldType" | "fieldAdd" | "fieldPreview" | "fieldBack" | "fieldRequiredValue" | "profileFieldsSave" }
   | { kind: "formHome"; formId: string }
   | { kind: "formPreview"; formId: string }
   | { kind: "formAddField"; formId: string }
@@ -356,7 +350,7 @@ export type ParsedCallback =
   | { kind: "eventHide"; eventId: string }
   | { kind: "eventRestore"; eventId: string }
   | { kind: "orgCreate" }
-  | { kind: "myEvents" }
+  | { kind: "myEvents"; page: number }
   | { kind: "myOrgs" }
   | { kind: "findClearTags" }
   | { kind: "orgHome"; orgId: string }
@@ -457,7 +451,8 @@ export function parseCallback(data: string): ParsedCallback {
   if (data === cb.eventFormCreate) return { kind: "eventFormCreate" };
   if (data === cb.findTags) return { kind: "findTags" };
   if (data === cb.orgCreate) return { kind: "orgCreate" };
-  if (data === cb.myEvents) return { kind: "myEvents" };
+  const myEv = data.match(/^em(?::(\d{1,3}))?$/);
+  if (myEv) return { kind: "myEvents", page: myEv[1] ? Number(myEv[1]) : 0 };
   if (data === cb.myOrgs) return { kind: "myOrgs" };
   if (data === cb.findClearTags) return { kind: "findClearTags" };
   if (data === cb.createForm) return { kind: "createForm" };
@@ -477,9 +472,7 @@ export function parseCallback(data: string): ParsedCallback {
     case cb.recover: return { kind: "recover" };
     case cb.linkAccount: return { kind: "linkAccount" };
     case cb.unlinkAccount: return { kind: "unlinkAccount" };
-    case cb.deleteData: return { kind: "deleteData" };
     case cb.confirmUnlink: return { kind: "confirmUnlink" };
-    case cb.confirmDelete: return { kind: "confirmDelete" };
     case cb.confirmYes: return { kind: "confirmYes" };
     case cb.recoverBack: return { kind: "recoverBack" };
     case cb.backToMenu: return { kind: "backToMenu" };

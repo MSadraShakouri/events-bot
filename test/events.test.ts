@@ -11,7 +11,7 @@ import {
   validateEventInput,
   type EventInput,
 } from "../src/core/events";
-import { createHubKeyboard, eventDatesKeyboard, eventFormsKeyboard, eventHomeKeyboard, eventOrgsKeyboard, formFieldDeleteKeyboard2, profileMenuKeyboard, tagFilterKeyboard } from "../src/core/handlers";
+import { createHubKeyboard, eventDatesKeyboard, eventFormsKeyboard, eventHomeKeyboard, eventOrgsKeyboard, profileMenuKeyboard, tagFilterKeyboard } from "../src/core/handlers";
 import { parseCallback } from "../src/platforms/telegram/texts";
 import {
   addOrganizationMember,
@@ -310,6 +310,15 @@ describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
     for (const b of kb.flat()) expect(bytes(b!.callbackData)).toBeLessThanOrEqual(64);
   };
 
+  it("main menu goes straight to your events page (no creation hub)", async () => {
+    const { mainMenuKeyboard } = await import("../src/platforms/telegram/client");
+    const data = mainMenuKeyboard()!.flat().map((b) => b!.callbackData);
+    expect(data).toEqual(["f", "em", "i"]);
+    const labels = mainMenuKeyboard()!.flat().map((b) => b!.label);
+    expect(labels[1]).not.toContain("ساخت");
+    allWithin64(mainMenuKeyboard()!);
+  });
+
   it("create hub is events only — no standalone form, no org creation", () => {
     const data = createHubKeyboard()!.flat().map((b) => b!.callbackData);
     expect(data).toEqual(["ec", "em", "m"]);
@@ -401,7 +410,8 @@ describe("Phase 3 UX flow (forms under events, orgs at publish)", () => {
     expect(parseCallback("fmc1")).toEqual({ kind: "formMetaClear1" });
     expect(parseCallback("fmc3")).toEqual({ kind: "formMetaClearExec" });
     expect(parseCallback("fmv2:field_1")).toEqual({ kind: "formFieldDeleteConfirm2", stableKey: "field_1" });
-    expect(formFieldDeleteKeyboard2("field_1")!.flat()[0]!.callbackData).toBe("fmv2:field_1");
+    expect(parseCallback("em")).toEqual({ kind: "myEvents", page: 0 });
+    expect(parseCallback("em:2")).toEqual({ kind: "myEvents", page: 2 });
     expect(parseCallback("efc")).toEqual({ kind: "eventFormCreate" });
     expect(parseCallback("ftg")).toEqual({ kind: "findTags" });
     expect(parseCallback(`erg:${U}`)).toEqual({ kind: "eventRegister", eventId: U });

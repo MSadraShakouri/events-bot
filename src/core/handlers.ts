@@ -178,7 +178,7 @@ export function formsKeyboard(): OutgoingMessage["keyboard"] {
   // Legacy fallback only (old messages): forms are created inside events now.
   return [
     [{ label: fa.myEvents, callbackData: cb.myEvents }],
-    [{ label: fa.back, callbackData: cb.create }],
+    [{ label: fa.back, callbackData: cb.myEvents }],
   ];
 }
 
@@ -261,12 +261,6 @@ export function formFieldDeleteKeyboard(stableKey: string): OutgoingMessage["key
   ];
 }
 
-export function formFieldDeleteKeyboard2(stableKey: string): OutgoingMessage["keyboard"] {
-  return [
-    [{ label: fa.formDeleteFinal, callbackData: `${cb.formFieldDeleteConfirm2}:${stableKey}`, style: "danger" }],
-    [{ label: fa.backToFieldList, callbackData: cb.formFieldsBack }],
-  ];
-}
 
 export function profileFieldPickerKeyboard(formId: string, selected: string[] = []): OutgoingMessage["keyboard"] {
   const items: Array<[string, string]> = [
@@ -284,13 +278,12 @@ export function profileFieldPickerKeyboard(formId: string, selected: string[] = 
   return rows;
 }
 
-/** Advanced (recovery / danger zone): linking, unlink, delete. Back goes to Info. */
+/** Advanced (recovery / danger zone): linking, unlink. Back goes to Info. */
 export function advancedKeyboard(): OutgoingMessage["keyboard"] {
   return [
     [{ label: fa.linkAccount, callbackData: cb.linkAccount }],
     [{ label: fa.recoverAccount, callbackData: cb.recover }],
     [{ label: fa.unlinkAccount, callbackData: cb.unlinkAccount }],
-    [{ label: fa.deleteData, callbackData: cb.deleteData, style: "danger" }],
     [{ label: fa.back, callbackData: cb.info }],
   ];
 }
@@ -373,9 +366,6 @@ export function handleMessage(msg: IncomingMessage): OutgoingMessage[] {
   if (text === "/unlink") {
     return [{ chatId: msg.chatId, text: fa.confirmUnlink, keyboard: [[{ label: fa.yesUnlink, callbackData: cb.confirmUnlink, style: "danger" }, { label: fa.back, callbackData: cb.advanced }]] }];
   }
-  if (text === "/delete") {
-    return [{ chatId: msg.chatId, text: fa.confirmDelete, keyboard: [[{ label: fa.yesDelete, callbackData: cb.confirmDelete, style: "danger" }, { label: fa.back, callbackData: cb.advanced }]] }];
-  }
   return [{ chatId: msg.chatId, text: fa.unknownCommand, keyboard: mainMenuKeyboard() }];
 }
 
@@ -390,7 +380,7 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     case "find":
       return [{ chatId: cq.chatId, text: fa.comingSoon, keyboard: mainMenuKeyboard() }];
     case "create":
-      return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbCreate, fa.createActivity), html: fa.crumbLineHtml(fa.crumbCreate, `<h3>➕ ساخت فعالیت</h3><p>فعالیت را بسازید؛ فرم ثبت‌نام داخل خود فعالیت ساخته می‌شود.</p>`), keyboard: createHubKeyboard() }];
+      return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbCreate, fa.createActivity), html: fa.crumbLineHtml(fa.crumbCreate, `<h3>🎪 فعالیت‌های من</h3><p>فعالیت‌های خود را ببینید یا فعالیت جدید بسازید؛ فرم ثبت‌نام داخل خود فعالیت ساخته می‌شود.</p>`), keyboard: createHubKeyboard() }];
     case "myForms":
       return [{ chatId: cq.chatId, text: fa.crumbLine(fa.crumbForms, fa.myForms), html: fa.crumbLineHtml(fa.crumbForms, `<h3>📋 فرم‌های من</h3>`), keyboard: formsKeyboard() }];
     case "createForm":
@@ -411,8 +401,6 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
     }
     case "confirmUnlink":
       return [{ chatId: cq.chatId, text: fa.unlinked, keyboard: mainMenuKeyboard() }];
-    case "confirmDelete":
-      return [{ chatId: cq.chatId, text: fa.deleted, keyboard: mainMenuKeyboard() }];
     case "confirmYes":
       // Handled in worker.ts (DB write); pure-routing fallback keeps the panel.
       return [{ chatId: cq.chatId, text: fa.yourInfo, html: fa.crumbLineHtml(fa.crumbInfo, fa.yourInfoHtml), keyboard: profileMenuKeyboard() }];
@@ -430,8 +418,6 @@ export function handleCallback(cq: IncomingCallback): OutgoingMessage[] {
       return [{ chatId: cq.chatId, text: fa.recoverAskOld, keyboard: [[{ label: fa.back, callbackData: cb.advanced }]] }];
     case "unlinkAccount":
       return [{ chatId: cq.chatId, text: fa.confirmUnlink, keyboard: [[{ label: fa.yesUnlink, callbackData: cb.confirmUnlink, style: "danger" }, { label: fa.back, callbackData: cb.advanced }]] }];
-    case "deleteData":
-      return [{ chatId: cq.chatId, text: fa.confirmDelete, keyboard: [[{ label: fa.yesDelete, callbackData: cb.confirmDelete, style: "danger" }, { label: fa.back, callbackData: cb.advanced }]] }];
     case "ticketResolve":
       // Handled in worker.ts (owner check + DB move); never reached via pure routing.
       return [{ chatId: cq.chatId, text: fa.onlyOwner, keyboard: profileMenuKeyboard() }];

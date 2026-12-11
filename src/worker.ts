@@ -2,18 +2,18 @@ import type { Env } from "./env";
 import { claimUpdate, ensureUser, findUserId, findUserIdByUsername, getLinkedAccounts, getPlatformUid } from "./db/users";
 import { getProfile, updateProfileField } from "./db/profile";
 import { getFlow, saveFlow, clearFlow } from "./db/flow";
-import { createLinkCode, consumeLinkCode, unlinkAccount, deleteUserData } from "./db/link";
+import { createLinkCode, consumeLinkCode, unlinkAccount } from "./db/link";
 import { createTicket, getTicket, approveTicketMove, rejectTicket } from "./db/tickets";
 import { TelegramClient, mainMenuKeyboard, type BotClient, type TelegramUpdate } from "./platforms/telegram/client";
 import { BaleClient } from "./platforms/bale/client";
-import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, createHubKeyboard, formsKeyboard, fieldTypeKeyboard, formHomeKeyboard, profileFieldPickerKeyboard, FLOW_PROFILE, FLOW_RECOVERY, FLOW_FORM_BUILDER, FLOW_EVENT_BUILDER, FLOW_ORG_BUILDER, FLOW_DISCOVERY, FORM_FIELD_TYPES, eventHomeKeyboard, eventFormsKeyboard, tagFilterKeyboard, eventOrgsKeyboard } from "./core/handlers";
+import { handleCallback, handleMessage, profileViewText, profileViewHtml, profileMenuKeyboard, advancedKeyboard, fieldGridKeyboard, formsKeyboard, fieldTypeKeyboard, formHomeKeyboard, profileFieldPickerKeyboard, FLOW_PROFILE, FLOW_RECOVERY, FLOW_FORM_BUILDER, FLOW_EVENT_BUILDER, FLOW_ORG_BUILDER, FLOW_DISCOVERY, FORM_FIELD_TYPES, eventHomeKeyboard, eventFormsKeyboard, tagFilterKeyboard, eventOrgsKeyboard } from "./core/handlers";
 import { jalaliToIso, isoToJalali, isPublishable } from "./core/events";
 import { createEvent, getEventWithAssociations, getOrganizationRole, listEventsByCreator, listOrganizations, listOrganizationsForUser, listPublishedEventsByOrganization, listTags, listPendingApprovals, setEventOrganization, updateEvent, publishEvent, unpublishEvent, cancelEvent, setEventHidden, decideAssociation, createOrganization, addOrganizationMember, searchDiscoverableEvents, type StoredEventWithAssociations } from "./db/events";
 import { FIELD_BY_KEY, ORDERED_FIELDS, displayValue, canonicalPhone, parseBirthday, toLatinDigits, toPersianDigits } from "./core/profileFields";
 import { fa, cb, parseCallback } from "./platforms/telegram/texts";
 import { createForm, createFormVersion, getFormWithDefinition, listFormsByCreator, listFormsByEvent, updateFormMeta } from "./db/forms";
 import { deleteFormField, managedFields, moveFormField, nextStableKey, validateFormDefinition, type FormDefinition, type FormFieldDefinition, type FormFieldType } from "./core/forms";
-import { eventDatesKeyboard, fieldListKeyboard, formFieldDeleteKeyboard, formFieldDeleteKeyboard2, formFieldKeyboard, numberedFieldLines } from "./core/handlers";
+import { eventDatesKeyboard, fieldListKeyboard, formFieldDeleteKeyboard, formFieldKeyboard, numberedFieldLines } from "./core/handlers";
 import { PLATFORM_LABEL_FA, otherPlatform, type Platform } from "./core/types";
 import type { IncomingCallback, IncomingMessage, OutgoingMessage } from "./core/types";
 
@@ -138,7 +138,7 @@ async function formsPanel(env: Env, chatId: string, userId: string): Promise<Out
   const forms = await listFormsByCreator(env.DB, userId);
   const rows = forms.map((form) => [{ label: `${form.title} — نسخه ${form.currentVersion}`, callbackData: `${cb.formHome}:${form.id}` }]);
   rows.push([{ label: fa.myEvents, callbackData: cb.myEvents }]);
-  rows.push([{ label: fa.back, callbackData: cb.create }]);
+  rows.push([{ label: fa.back, callbackData: cb.myEvents }]);
   return {
     chatId,
     text: forms.length ? fa.crumbLine(fa.crumbForms, fa.myForms) : fa.crumbLine(fa.crumbForms, fa.formsEmpty),
@@ -187,7 +187,7 @@ async function fieldListPanel(env: Env, chatId: string, userId: string, formId: 
   return {
     chatId,
     text: fa.crumbLine(fa.crumbForms, fields.length ? fa.formFieldsList : fa.formFieldsEmpty),
-    html: fa.crumbLineHtml(fa.crumbForms, fields.length ? `<h3>📋 ${fa.formFieldsList}</h3>` : `<h3>📋 ${fa.formFieldsList}</h3><p>${fa.formFieldsEmpty}</p>`),
+    html: fa.crumbLineHtml(fa.crumbForms, fields.length ? `<h3>${fa.formFieldsList}</h3>` : `<h3>📋 ${fa.formFieldsList}</h3><p>${fa.formFieldsEmpty}</p>`),
     keyboard: fieldListKeyboard(formId, form.definition.fields),
   };
 }
@@ -304,12 +304,24 @@ async function eventDetailPanel(env: Env, chatId: string, eventId: string): Prom
   };
 }
 
-async function myEventsPanel(env: Env, chatId: string, userId: string): Promise<OutgoingMessage> {
-  const events = await listEventsByCreator(env.DB, userId);
-  const rows = events.map((e) => [{ label: `${e.title} — ${e.isHidden ? fa.statusHidden : e.status === "published" ? fa.statusPublished : e.status === "cancelled" ? fa.statusCancelled : fa.statusDraft}`, callbackData: `${cb.eventHome}:${e.id}` }]);
-  rows.push([{ label: fa.createEvent, callbackData: cb.eventCreate }]);
-  rows.push([{ label: fa.back, callbackData: cb.create }]);
-  return { chatId, text: fa.crumbLine(fa.crumbEvents, events.length ? fa.myEvents : fa.eventsEmpty), html: fa.crumbLineHtml(fa.crumbEvents, events.length ? `<h3>🎪 ${fa.myEvents}</h3>` : `<h3>🎪 ${fa.myEvents}</h3><p>${fa.eventsEmpty}</p>`), keyboard: rows };
+async function myEventsPanel(env: Env, chatId: string, userId: string, page = 0): Promise<OutgoingMessage> {
+  const all = await listEventsByCreator(env.DB, userId);
+  const perPage = 5;
+  const totalPages = Math.max(1, Math.ceil(all.length / perPage));
+  const safePage = Math.min(Math.max(0, page), totalPages - 1);
+  const pageEvents = all.slice(safePage * perPage, safePage * perPage + perPage);
+  const rows: OutgoingMessage["keyboard"] = [[{ label: fa.createEvent, callbackData: cb.eventCreate }]];
+  for (const e of pageEvents) {
+    rows.push([{ label: `${e.title} — ${e.isHidden ? fa.statusHidden : e.status === "published" ? fa.statusPublished : e.status === "cancelled" ? fa.statusCancelled : fa.statusDraft}`, callbackData: `${cb.eventHome}:${e.id}` }]);
+  }
+  if (totalPages > 1) {
+    const pager: NonNullable<OutgoingMessage["keyboard"]>[number] = [];
+    if (safePage > 0) pager.push({ label: fa.formPagePrev, callbackData: `${cb.myEvents}:${safePage - 1}` });
+    if (safePage < totalPages - 1) pager.push({ label: fa.formPageNext, callbackData: `${cb.myEvents}:${safePage + 1}` });
+    if (pager.length) rows.push(pager);
+  }
+  rows.push([{ label: fa.back, callbackData: cb.menu }]);
+  return { chatId, text: fa.crumbLine(fa.crumbEvents, all.length ? fa.myEvents : fa.eventsEmpty), html: fa.crumbLineHtml(fa.crumbEvents, all.length ? `<h3>${fa.myEvents}</h3>` : `<h3>${fa.myEvents}</h3><p>${fa.eventsEmpty}</p>`), keyboard: rows };
 }
 
 async function discoveryPanel(env: Env, chatId: string, selectedTags: string[]): Promise<OutgoingMessage> {
@@ -321,7 +333,7 @@ async function discoveryPanel(env: Env, chatId: string, selectedTags: string[]):
   return {
     chatId,
     text: fa.crumbLine(fa.crumbFind, found.length ? fa.findTitle : fa.findEmpty),
-    html: fa.crumbLineHtml(fa.crumbFind, found.length ? `<h3>🔍 ${fa.findTitle}</h3>` : `<h3>🔍 ${fa.findTitle}</h3><p>${fa.findEmpty}</p>`),
+    html: fa.crumbLineHtml(fa.crumbFind, found.length ? `<h3>${fa.findTitle}</h3>` : `<h3>🔍 ${fa.findTitle}</h3><p>${fa.findEmpty}</p>`),
     keyboard: rows,
   };
 }
@@ -336,7 +348,7 @@ async function orgsPanel(env: Env, chatId: string, userId: string): Promise<Outg
   const orgs = await listOrganizationsForUser(env.DB, userId);
   const rows = orgs.map((o) => [{ label: `${o.name} — ${o.role === "admin" ? fa.orgRoleAdmin : fa.orgRoleRep}`, callbackData: `${cb.orgHome}:${o.id}` }]);
   rows.push([{ label: fa.back, callbackData: cb.info }]);
-  return { chatId, text: fa.crumbLine(fa.crumbInfo, orgs.length ? fa.myOrgs : fa.orgEmpty), html: fa.crumbLineHtml(fa.crumbInfo, orgs.length ? `<h3>🏢 ${fa.myOrgs}</h3>` : `<h3>🏢 ${fa.myOrgs}</h3><p>${fa.orgEmpty}</p>`), keyboard: rows };
+  return { chatId, text: fa.crumbLine(fa.crumbInfo, orgs.length ? fa.myOrgs : fa.orgEmpty), html: fa.crumbLineHtml(fa.crumbInfo, orgs.length ? `<h3>${fa.myOrgs}</h3>` : `<h3>🏢 ${fa.myOrgs}</h3><p>${fa.orgEmpty}</p>`), keyboard: rows };
 }
 
 async function orgHomePanel(env: Env, chatId: string, orgId: string): Promise<OutgoingMessage | null> {
@@ -408,7 +420,7 @@ async function eventOrgsPanel(env: Env, chatId: string, userId: string, eventId:
   return {
     chatId,
     text: fa.crumbLine(fa.crumbEvents, `${fa.eventOrgsTitle}\n${fa.eventOrgsHint}${pending ? `\n${fa.eventOrgPending(pending)}` : ""}`),
-    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>🏢 ${fa.eventOrgsTitle}</h3><p>${fa.eventOrgsHint}</p>`),
+    html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.eventOrgsTitle}</h3><p>${fa.eventOrgsHint}</p>`),
     keyboard: eventOrgsKeyboard(orgs, linked, `${cb.eventHome}:${eventId}`),
   };
 }
@@ -807,11 +819,6 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       await client.sendMessage(await advancedPanel(env, incoming.chatId, userId));
       return;
     }
-    if (text === "/delete") {
-      await deleteUserData(env.DB, userId);
-      await client.sendMessage({ chatId: incoming.chatId, text: fa.deleted });
-      return;
-    }
     if (text === "/profile") {
       await client.sendMessage(await profilePanel(env, incoming.chatId, userId));
       return;
@@ -872,7 +879,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "myEvents") {
-      await editOrSend(client, chatId, messageId, await myEventsPanel(env, chatId, userId));
+      await editOrSend(client, chatId, messageId, await myEventsPanel(env, chatId, userId, parsed.page));
       await answer();
       return;
     }
@@ -965,14 +972,14 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     if (parsed.kind === "eventHome" || parsed.kind === "eventDetail" || parsed.kind === "eventOrgs") {
       if (parsed.kind === "eventHome") {
         const panel = await eventHomePanel(env, chatId, userId, parsed.eventId);
-        if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.create }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+        if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
       } else if (parsed.kind === "eventDetail") {
         const panel = await eventDetailPanel(env, chatId, parsed.eventId);
         if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.findEmpty, keyboard: [[{ label: fa.back, callbackData: cb.find }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
       } else {
         await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "event_orgs", context: { eventId: parsed.eventId } });
         const panel = await eventOrgsPanel(env, chatId, userId, parsed.eventId);
-        if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.create }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
+        if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
       }
       await answer();
       return;
@@ -980,7 +987,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     if (parsed.kind === "eventEdit") {
       const event = await getEventWithAssociations(env.DB, parsed.eventId);
       if (!event || event.creatorUserId !== userId) {
-        await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.create }]] });
+        await editOrSend(client, chatId, messageId, { text: fa.eventNoOrgs, keyboard: [[{ label: fa.back, callbackData: cb.myEvents }]] });
       } else if (parsed.which === "form") {
         const panel = await eventFormsPanel(env, chatId, userId, parsed.eventId);
         if (!panel) { await editOrSend(client, chatId, messageId, { text: fa.eventFormEmpty, keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }]] }); } else { await editOrSend(client, chatId, messageId, panel); }
@@ -1026,7 +1033,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const eventId = typeof flow?.context.eventId === "string" ? flow.context.eventId : undefined;
       const which = typeof flow?.context.which === "string" ? flow.context.which : "";
       if (eventId) {
-        if (parsed.kind === "eventClearExec") {
+        if (parsed.kind !== "eventClear1") {
           const clearedPatch: Parameters<typeof updateEvent>[2] =
             which === "description" ? { description: null } :
             which === "location" ? { location: null } :
@@ -1040,15 +1047,11 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
           const panel = await eventHomePanel(env, chatId, userId, eventId);
           if (panel) await editOrSend(client, chatId, messageId, { text: fa.eventSaved, keyboard: panel.keyboard });
         } else {
-          const ask = parsed.kind === "eventClear1" ? fa.clearAsk1 : fa.clearAsk2;
-          const btn = parsed.kind === "eventClear1"
-            ? { label: fa.clearConfirm1, callbackData: cb.eventClear2, style: "danger" as const }
-            : { label: fa.clearConfirm2, callbackData: cb.eventClearExec, style: "danger" as const };
-          await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: parsed.kind === "eventClear1" ? "await_event_clear1" : "await_event_clear2", context: { eventId, which } });
+          await saveFlow(env.DB, userId, platform, { flow: FLOW_EVENT_BUILDER, step: "await_event_clear1", context: { eventId, which } });
           await editOrSend(client, chatId, messageId, {
-            text: fa.crumbLine(fa.crumbEvents, ask),
-            html: fa.crumbLineHtml(fa.crumbEvents, `<h3>⚠️ ${ask}</h3>`),
-            keyboard: [[btn], [{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]],
+            text: fa.crumbLine(fa.crumbEvents, fa.clearAsk1),
+            html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${fa.clearAsk1}</h3>`),
+            keyboard: [[{ label: fa.clearConfirm1, callbackData: cb.eventClear2, style: "danger" }], [{ label: fa.back, callbackData: `${cb.eventHome}:${eventId}` }]],
           });
         }
       }
@@ -1075,7 +1078,13 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "eventPublish") {
       const result = await publishEvent(env.DB, parsed.eventId, userId).catch(async (err) => {
-        await editOrSend(client, chatId, messageId, { text: fa.eventPublishBlocked(err instanceof Error ? err.message : String(err)) });
+        await editOrSend(client, chatId, messageId, {
+          text: fa.eventPublishBlocked(err instanceof Error ? err.message : String(err)),
+          keyboard: [
+            [{ label: fa.eventOrgs, callbackData: `${cb.eventOrgs}:${parsed.eventId}` }],
+            [{ label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }],
+          ],
+        });
         return null;
       });
       if (result) {
@@ -1104,7 +1113,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         : { label: fa.eventCancelFinal, callbackData: `${cb.eventCancelConfirm}:${parsed.eventId}`, style: "danger" as const };
       await editOrSend(client, chatId, messageId, {
         text: fa.crumbLine(fa.crumbEvents, ask),
-        html: fa.crumbLineHtml(fa.crumbEvents, `<h3>⚠️ ${ask}</h3>`),
+        html: fa.crumbLineHtml(fa.crumbEvents, `<h3>${ask}</h3>`),
         keyboard: [[btn], [{ label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }]],
       });
       await answer();
@@ -1112,7 +1121,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     }
     if (parsed.kind === "eventCancelConfirm") {
       const result = await cancelEvent(env.DB, parsed.eventId, userId).catch(async (err) => {
-        await editOrSend(client, chatId, messageId, { text: err instanceof Error ? err.message : String(err) });
+        await editOrSend(client, chatId, messageId, { text: err instanceof Error ? err.message : String(err), keyboard: [[{ label: fa.back, callbackData: `${cb.eventHome}:${parsed.eventId}` }]] });
         return null;
       });
       if (result) {
@@ -1158,11 +1167,8 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       return;
     }
     if (parsed.kind === "create") {
-      await editOrSend(client, chatId, messageId, {
-        text: fa.crumbLine(fa.crumbCreate, fa.createActivity),
-        html: fa.crumbLineHtml(fa.crumbCreate, `<h3>➕ ساخت فعالیت</h3><p>فعالیت را بسازید؛ فرم ثبت‌نام داخل خود فعالیت ساخته می‌شود.</p>`),
-        keyboard: createHubKeyboard(),
-      });
+      // Legacy hub token (old main-menu buttons): straight to your events.
+      await editOrSend(client, chatId, messageId, await myEventsPanel(env, chatId, userId, 0));
       await answer();
       return;
     }
@@ -1295,7 +1301,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
         if (parsed.action === "delete") {
           await editOrSend(client, chatId, messageId, {
             text: fa.crumbLine(fa.crumbForms, fa.formDeleteAsk1),
-            html: fa.crumbLineHtml(fa.crumbForms, `<h3>🗑️ ${fa.formDeleteAsk1}</h3>`),
+            html: fa.crumbLineHtml(fa.crumbForms, `<h3>${fa.formDeleteAsk1}</h3>`),
             keyboard: formFieldDeleteKeyboard(parsed.stableKey),
           });
           await answer();
@@ -1316,16 +1322,7 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       await answer();
       return;
     }
-    if (parsed.kind === "formFieldDeleteConfirm") {
-      await editOrSend(client, chatId, messageId, {
-        text: fa.crumbLine(fa.crumbForms, fa.formDeleteAsk2),
-        html: fa.crumbLineHtml(fa.crumbForms, `<h3>🗑️ ${fa.formDeleteAsk2}</h3>`),
-        keyboard: formFieldDeleteKeyboard2(parsed.stableKey),
-      });
-      await answer();
-      return;
-    }
-    if (parsed.kind === "formFieldDeleteConfirm2") {
+    if (parsed.kind === "formFieldDeleteConfirm" || parsed.kind === "formFieldDeleteConfirm2") {
       const flow = await getFlow(env.DB, userId, platform);
       const formId = typeof flow?.context.formId === "string" ? flow.context.formId : undefined;
       if (formId) {
@@ -1376,21 +1373,17 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
       const formId = typeof flow?.context.formId === "string" ? flow.context.formId : undefined;
       const which = typeof flow?.context.which === "string" ? flow.context.which : "";
       if (formId) {
-        if (parsed.kind === "formMetaClearExec") {
+        if (parsed.kind !== "formMetaClear1") {
           if (which === "intro") await updateFormMeta(env.DB, formId, { description: null });
           else if (which === "outro") await updateFormMeta(env.DB, formId, { outro: null });
           const home = await formHomePanel(env, chatId, userId, formId);
           await clearFlow(env.DB, userId, platform);
           if (home) await editOrSend(client, chatId, messageId, { text: fa.formMetaSaved, keyboard: home.keyboard });
         } else {
-          const ask = parsed.kind === "formMetaClear1" ? fa.clearAsk1 : fa.clearAsk2;
-          const btn = parsed.kind === "formMetaClear1"
-            ? { label: fa.clearConfirm1, callbackData: cb.formMetaClear2, style: "danger" as const }
-            : { label: fa.clearConfirm2, callbackData: cb.formMetaClearExec, style: "danger" as const };
           await editOrSend(client, chatId, messageId, {
-            text: fa.crumbLine(fa.crumbForms, ask),
-            html: fa.crumbLineHtml(fa.crumbForms, `<h3>⚠️ ${ask}</h3>`),
-            keyboard: [[btn], [{ label: fa.back, callbackData: `${cb.formHome}:${formId}` }]],
+            text: fa.crumbLine(fa.crumbForms, fa.clearAsk1),
+            html: fa.crumbLineHtml(fa.crumbForms, `<h3>${fa.clearAsk1}</h3>`),
+            keyboard: [[{ label: fa.clearConfirm1, callbackData: cb.formMetaClear2, style: "danger" }], [{ label: fa.back, callbackData: `${cb.formHome}:${formId}` }]],
           });
         }
       }
@@ -1675,12 +1668,6 @@ async function handleUpdate(env: Env, platform: Platform, update: TelegramUpdate
     if (parsed.kind === "confirmUnlink") {
       await unlinkAccount(env.DB, userId, platform);
       await editOrSend(client, chatId, messageId, await advancedPanel(env, chatId, userId));
-      await answer();
-      return;
-    }
-    if (parsed.kind === "confirmDelete") {
-      await deleteUserData(env.DB, userId);
-      await editOrSend(client, chatId, messageId, { text: fa.deleted, html: fa.deleted, keyboard: mainMenuKeyboard() });
       await answer();
       return;
     }

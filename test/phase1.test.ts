@@ -247,9 +247,10 @@ describe("profile fields", () => {
     const ser = baleKeyboard(kb)!;
     expect(JSON.stringify(ser)).not.toContain("style");
     for (const row of ser) for (const b of row) expect(Object.keys(b)).toEqual(["text", "callback_data"]);
-    // Telegram path serializes style untouched (colored delete button)
-    const del = kb.flat().find((b) => b.callbackData === "dd")!;
-    expect(del.style).toBe("danger");
+    // Telegram path serializes style untouched (colored unlink confirm)
+    const unlinkConfirm = handleCallback({ platform: "telegram" as const, platformUserId: "1", chatId: "42", callbackQueryId: "1", data: "ua" })[0]!;
+    const yes = unlinkConfirm.keyboard!.flat().find((b) => b!.callbackData === "cu")!;
+    expect(yes.style).toBe("danger");
   });
   it("return buttons: every form entry goes back to its previous screen (spec §2)", () => {
     const cq = (data: string) => ({ platform: "telegram" as const, platformUserId: "1", chatId: "42", callbackQueryId: "1", data });
@@ -387,17 +388,17 @@ describe("profile fields", () => {
 
   it("danger buttons declare style; safe buttons stay plain", () => {
     const kb = advancedKeyboard()!;
-    const del = kb.flat().find((b) => b.callbackData === "dd")!;
-    expect(del.style).toBe("danger");
-    const link = kb.flat().find((b) => b.callbackData === "la")!;
+    expect(kb.flat().some((b) => b!.callbackData === "dd")).toBe(false); // delete-my-data removed from the UI
+    const link = kb.flat().find((b) => b!.callbackData === "la")!;
     expect(link.style).toBeUndefined();
     // confirm screens: destructive confirm styled, cancel plain
-    const delConfirm = handleCallback({ platform: "telegram" as const, platformUserId: "1", chatId: "42", callbackQueryId: "1", data: "dd" })[0]!;
-    const yes = delConfirm.keyboard!.flat().find((b) => b.callbackData === "cd")!;
+    const unlinkConfirm = handleCallback({ platform: "telegram" as const, platformUserId: "1", chatId: "42", callbackQueryId: "1", data: "ua" })[0]!;
+    const yes = unlinkConfirm.keyboard!.flat().find((b) => b!.callbackData === "cu")!;
     expect(yes.style).toBe("danger");
-    const cancel = delConfirm.keyboard!.flat().find((b) => b.callbackData === "adv")!;
+    const cancel = unlinkConfirm.keyboard!.flat().find((b) => b!.callbackData === "adv")!;
     expect(cancel.style).toBeUndefined();
   });
+
 
   it("main menu button shows the /start home screen", () => {
     const cq = { platform: "telegram" as const, platformUserId: "1", chatId: "42", callbackQueryId: "1", data: "m" };
@@ -467,9 +468,9 @@ describe("linking", () => {
     const res = await consumeLinkCode(d, code, "telegram", "888", undefined, undefined, undefined);
     expect(res).toEqual({ ok: true, targetUserId: person.id });
   });
-  it("advanced keyboard has link + recover + unlink + delete + back", () => {
+  it("advanced keyboard has link + recover + unlink + back (no delete-my-data)", () => {
     const kb = advancedKeyboard()!;
-    expect(kb.flat().map((b) => b.callbackData)).toEqual(["la", "rec", "ua", "dd", "i"]);
+    expect(kb.flat().map((b) => b!.callbackData)).toEqual(["la", "rec", "ua", "i"]);
   });
   it("unlink removes the account link but keeps user+profile", async () => {
     const d = db();

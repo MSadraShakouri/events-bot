@@ -99,7 +99,7 @@ export class TelegramClient {
 export function mainMenuKeyboard(): OutgoingMessage["keyboard"] {
   return [
     [{ label: fa.findActivity, callbackData: cb.find }],
-    [{ label: fa.createActivity, callbackData: cb.create }],
+    [{ label: fa.myEvents, callbackData: cb.myEvents }],
     [{ label: fa.myInfo, callbackData: cb.info }],
   ];
 }
